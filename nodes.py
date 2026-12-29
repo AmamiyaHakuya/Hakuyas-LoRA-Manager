@@ -1,0 +1,1456 @@
+import json
+
+def _anima_selector_tags_result(tags, text):
+    payload = tags if isinstance(tags, dict) else {}
+    return {"ui": {"anima_selector_tags": [payload]}, "result": (text,)}
+
+# The prompt nodes draw one text box per entry of prompt_boxes, a JSON list of
+# {"id", "text", "label", "random", "picks"} written by js/anima_prompt_boxes.js.
+# Each box has an undeclared STRING input box_<id>; ComfyUI passes linked inputs through as kwargs, and a linked
+# box uses the linked text instead of its own, like a linked text widget.
+DEFAULT_PROMPT_BOXES = json.dumps([{"text": ""}])
+
+class AnimaPromptPlus:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "prompt_boxes": ("STRING", {"default": DEFAULT_PROMPT_BOXES}),
+                "separator": ("STRING", {"default": ", "}),
+            }
+        }
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("text",)
+    FUNCTION = "compose_prompt"
+    CATEGORY = "AnimaArt"
+
+    def _split_prompt_tokens(self, value):
+        normalized = str(value or "").replace("\r", ",").replace("\n", ",")
+        return [
+            part.replace("_raw_:", "", 1).strip()
+            for part in normalized.split(",")
+            if part.replace("_raw_:", "", 1).strip()
+        ]
+
+    def _artist_tokens(self, value):
+        tokens = []
+        for tag in self._split_prompt_tokens(value):
+            if tag.startswith("@"):
+                clean = tag[1:].strip()
+            elif tag.lower().startswith("by "):
+                clean = tag[3:].strip()
+            else:
+                clean = tag.strip()
+            if clean:
+                tokens.append(f"@{clean}")
+        return tokens
+
+    def _join_prompt_parts(self, parts, separator=", "):
+        if not parts:
+            return ""
+
+        sep = separator if separator is not None else ", "
+        if sep.strip() == "" or sep.strip() == ",":
+            return f"{', '.join(parts)}, "
+        return sep.join(parts)
+
+    def _compose_prompt_text(self, prompt_boxes, separator=", ", box_inputs=None):
+        box_inputs = box_inputs or {}
+        parts = []
+        for box in json.loads(prompt_boxes):
+            linked = box_inputs.get(f"box_{box.get('id')}")
+            parts.extend(self._split_prompt_tokens(box.get("text") if linked is None else linked))
+        return self._join_prompt_parts(parts, separator)
+
+    def compose_prompt(self, prompt_boxes, separator=", ", **box_inputs):
+        text = self._compose_prompt_text(prompt_boxes, separator, box_inputs)
+        return _anima_selector_tags_result({"prompt_boxes": prompt_boxes}, text)
+
+
+class AnimaPromptPlusClipEncode(AnimaPromptPlus):
+    @classmethod
+    def INPUT_TYPES(cls):
+        prompt_inputs = super().INPUT_TYPES()["required"]
+        return {
+            "required": {
+                "clip": ("CLIP",),
+                **prompt_inputs,
+            },
+            "hidden": {
+                "extra_pnginfo": "EXTRA_PNGINFO",
+                "unique_id": "UNIQUE_ID",
+            },
+        }
+
+    RETURN_TYPES = ("CONDITIONING", "STRING")
+    RETURN_NAMES = ("positive", "text")
+    FUNCTION = "encode_prompt"
+    CATEGORY = "AnimaArt"
+
+    def _record_prompt_metadata(self, extra_pnginfo, unique_id, text):
+        if not isinstance(extra_pnginfo, dict):
+            return
+        records = extra_pnginfo.setdefault("anima_prompt", {})
+        if not isinstance(records, dict):
+            records = {}
+            extra_pnginfo["anima_prompt"] = records
+        records[str(unique_id or "prompt")] = {"positive": text}
+
+    def encode_prompt(self, clip, prompt_boxes, separator=", ", extra_pnginfo=None, unique_id=None, **box_inputs):
+        if clip is None:
+            raise RuntimeError(
+                "ERROR: clip input is invalid: None\n\n"
+                "Connect a valid CLIP output from a checkpoint or text encoder loader."
+            )
+
+        resolved_text = self._compose_prompt_text(prompt_boxes, separator, box_inputs)
+        conditioning = clip.encode_from_tokens_scheduled(clip.tokenize(resolved_text))
+        self._record_prompt_metadata(extra_pnginfo, unique_id, resolved_text)
+        return {
+            "ui": {"anima_selector_tags": [{"prompt_boxes": prompt_boxes}]},
+            "result": (conditioning, resolved_text),
+        }
+
+
+class AnimaTagSelector(AnimaPromptPlus):
+    """One tag section of Anima Prompt as its own node; opt_prompt chains selectors."""
+    SECTION = None
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                f"{cls.SECTION}_tags": ("STRING", {"multiline": True, "default": ""}),
+                "extra_text": ("STRING", {"multiline": True, "default": ""}),
+            },
+            "optional": {
+                "opt_prompt": ("STRING", {"forceInput": True}),
+            },
+        }
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("text",)
+    FUNCTION = "select_tags"
+    CATEGORY = "AnimaArt"
+
+    def select_tags(self, extra_text, opt_prompt="", **section_tags):
+        tags = section_tags[f"{self.SECTION}_tags"]
+        tag_parts = self._artist_tokens(tags) if self.SECTION == "artist" else self._split_prompt_tokens(tags)
+        parts = [*self._split_prompt_tokens(opt_prompt), *tag_parts, *self._split_prompt_tokens(extra_text)]
+        return _anima_selector_tags_result(section_tags, self._join_prompt_parts(parts))
+
+
+class AnimaArtistSelector(AnimaTagSelector):
+    SECTION = "artist"
+
+
+class AnimaCharacterSelector(AnimaTagSelector):
+    SECTION = "character"
+
+
+class AnimaClothingSelector(AnimaTagSelector):
+    SECTION = "clothing"
+
+
+class AnimaBackgroundSelector(AnimaTagSelector):
+    SECTION = "background"
+
+
+class AnimaPoseSelector(AnimaTagSelector):
+    SECTION = "pose"
+
+class AnimaPromptComposer:
+    SELECTION_PROPERTY = "anima_prompt_composer_selection"
+    ARTIST_PREVIEW_BASE = "https://cdn.jsdelivr.net/gh/nregret/AnimaTags-DB@1c4bf5bde9acba5b54396f0bdc9807f09b68bf9c/images/artist"
+
+    CHARACTER_DETAIL_MODES = ("trigger", "trigger_tags", "trigger_random_tags")
+    CLOTHING_SOURCES = ("author", "danbooru", "character_tags", "random")
+    DANBOORU_ATTIRE_FILE = "danbooru_attire_data.json"
+    DANBOORU_VOCABULARY_KEY = "vocabulary"
+    DANBOORU_SLOT_ORDER = ("decoration", "top", "bottom", "socks", "shoes", "uniform", "traditional")
+    # "top_bottom" pairs a random top with a random bottom and counts as a single
+    # outfit category, exactly like "uniform" and "traditional" do.
+    DANBOORU_MAIN_VARIANTS = ("top_bottom", "uniform", "traditional")
+    # Slot -> chance of being layered on top of the main outfit.  The plain
+    # "decoration" slot is always added, legwear and footwear are optional so that
+    # outfits do not all end up looking identical.
+    DANBOORU_LAYERED_SLOTS = (("decoration", 1.0), ("socks", 0.6), ("shoes", 0.6))
+
+    # Danbooru tags that describe the depicted person instead of the outfit.
+    GENDER_TAGS = frozenset(
+        (
+            "1boy",
+            "1girl",
+            "1other",
+            "2boys",
+            "2girls",
+            "androgynous",
+            "female",
+            "female focus",
+            "genderbend",
+            "male",
+            "male focus",
+            "multiple boys",
+            "multiple girls",
+        )
+    )
+    # Character identity clues: any word starting with one of these prefixes, or
+    # any tag containing one of the keywords, stays next to the trigger instead of
+    # being shuffled into the random tag pool.
+    CHARACTER_FEATURE_WORD_PREFIXES = ("eye", "hair")
+    CHARACTER_FEATURE_KEYWORDS = (
+        "ahoge",
+        "bangs",
+        "braid",
+        "braids",
+        "hair bun",
+        "hime cut",
+        "one side up",
+        "ponytail",
+        "sidelocks",
+        "twintails",
+        "updo",
+    )
+    # A character's official tag list is a union over thousands of posts, so it
+    # often holds several competing colourings ("grey eyes" *and* "purple eyes").
+    # Colour tags are collapsed down to a single random pick per attribute.
+    CHARACTER_FEATURE_COLOUR_TARGETS = ("eye", "eyes", "hair")
+    CHARACTER_COLOUR_WORDS = frozenset(
+        (
+            "aqua",
+            "black",
+            "blonde",
+            "blue",
+            "brown",
+            "cyan",
+            "gray",
+            "green",
+            "grey",
+            "indigo",
+            "lavender",
+            "magenta",
+            "maroon",
+            "orange",
+            "pink",
+            "purple",
+            "red",
+            "silver",
+            "teal",
+            "turquoise",
+            "violet",
+            "white",
+            "yellow",
+        )
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        # Inputs are grouped by section.  The frontend lists required inputs before
+        # optional ones, so everything after `character_detail` is optional to keep
+        # its section together; API prompts saved by 3.2.9 lack the 3.3.0 inputs,
+        # and ComfyUI rejects a missing *required* input, so none of those may
+        # become required.  Old workflows are migrated to this widget order by
+        # js/anima_prompt_composer.js.
+        return {
+            "required": {
+                "seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
+                "enable_artist": ("BOOLEAN", {"default": True}),
+                "artist_count": ("INT", {"default": 1, "min": 0, "max": 20}),
+                "enable_character": ("BOOLEAN", {"default": True}),
+                "character_detail": (list(cls.CHARACTER_DETAIL_MODES), {"default": "trigger"}),
+            },
+            "optional": {
+                "character_tag_count": ("INT", {"default": 3, "min": 0, "max": 30}),
+                "character_keep_features": ("BOOLEAN", {"default": True}),
+                "character_seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
+                "enable_clothing": ("BOOLEAN", {"default": True}),
+                "clothing_source": (list(cls.CLOTHING_SOURCES), {"default": "author"}),
+                "clothing_seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
+                "enable_background": ("BOOLEAN", {"default": True}),
+                "enable_pose": ("BOOLEAN", {"default": True}),
+            },
+            "hidden": {
+                "extra_pnginfo": "EXTRA_PNGINFO",
+                "unique_id": "UNIQUE_ID",
+            }
+        }
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("text",)
+    FUNCTION = "compose_prompt"
+    CATEGORY = "AnimaArt"
+    _data_cache = {}
+
+    @classmethod
+    def IS_CHANGED(cls, *args, **kwargs):
+        import hashlib
+        import json
+        import time
+
+        seed = kwargs.get("seed", -1)
+        if seed is None or isinstance(seed, (list, tuple, dict)):
+            # IS_CHANGED only receives constants: a linked seed arrives as (None,)
+            # or, in older ComfyUI, as None or the link itself.  A constant answer
+            # leaves the decision to ComfyUI's own signature, which covers the link
+            # and the upstream node, so a fixed linked seed can stay cached.
+            return "linked"
+        try:
+            seed = int(seed)
+        except Exception:
+            seed = -1
+        if seed < 0:
+            return time.time()
+
+        payload = json.dumps(kwargs, ensure_ascii=False, sort_keys=True, default=str)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _load_js_array(cls, filename):
+        import json
+        import os
+
+        if filename in cls._data_cache:
+            return cls._data_cache[filename]
+        path = os.path.join(os.path.dirname(__file__), "js", filename)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                content = f.read()
+            start = content.index("[")
+            data, _ = json.JSONDecoder().raw_decode(content[start:])
+        except Exception as e:
+            print(f"[Anima Tools] Failed to load prompt composer data {filename}: {e}")
+            return []
+        if not isinstance(data, list):
+            return []
+        cls._data_cache[filename] = [item for item in data if isinstance(item, dict)]
+        return cls._data_cache[filename]
+
+    @classmethod
+    def _load_json_object(cls, filename):
+        import json
+        import os
+
+        cache_key = f"json:{filename}"
+        if cache_key in cls._data_cache:
+            return cls._data_cache[cache_key]
+        path = os.path.join(os.path.dirname(__file__), "js", filename)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            print(f"[Anima Tools] Failed to load prompt composer data {filename}: {e}")
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        cls._data_cache[cache_key] = data
+        return data
+
+    def _split_prompt_tokens(self, value):
+        if isinstance(value, list):
+            parts = []
+            for item in value:
+                parts.extend(self._split_prompt_tokens(item))
+            return parts
+        return [
+            part.replace("_raw_:", "", 1).strip()
+            for part in str(value or "").split(",")
+            if part.replace("_raw_:", "", 1).strip()
+        ]
+
+    def _normalize_text(self, value):
+        return " ".join(str(value or "").strip().lower().replace("_", " ").split())
+
+    def _official_character_key(self, item):
+        return f"{self._normalize_text(item.get('name'))}||{self._normalize_text(item.get('copyright'))}"
+
+    def _pick_items(self, data, count, rng):
+        count = max(0, int(count or 0))
+        if count <= 0 or not data:
+            return []
+        if count >= len(data):
+            shuffled = data[:]
+            rng.shuffle(shuffled)
+            return shuffled
+        return rng.sample(data, count)
+
+    def _section_rng(self, override_seed, master_rng):
+        """RNG used by one section.
+
+        A negative override keeps the section on the shared master RNG, which
+        preserves the historical draw order.  A non negative override gives the
+        section its own reproducible stream, so character and clothing seeds can be
+        locked and rerolled independently of each other.
+        """
+        override = self._int_value(override_seed, -1)
+        if override < 0:
+            return master_rng
+        import random
+
+        return random.Random(override)
+
+    def _dedupe_prompt_tokens(self, value):
+        unique = []
+        seen = set()
+        for part in self._split_prompt_tokens(value):
+            key = part.lower()
+            if key and key not in seen:
+                seen.add(key)
+                unique.append(part)
+        return unique
+
+    def _is_gender_tag(self, tag):
+        return self._normalize_text(tag) in self.GENDER_TAGS
+
+    def _is_character_feature_tag(self, tag):
+        text = self._normalize_text(tag)
+        if not text:
+            return False
+        for word in text.split():
+            if word.startswith(self.CHARACTER_FEATURE_WORD_PREFIXES):
+                return True
+        return any(keyword in text for keyword in self.CHARACTER_FEATURE_KEYWORDS)
+
+    def _split_character_tags(self, tags):
+        """Split one character's official tags into identity clues and outfit tags."""
+        features = []
+        outfit = []
+        for tag in self._dedupe_prompt_tokens(tags):
+            if self._is_gender_tag(tag):
+                continue
+            if self._is_character_feature_tag(tag):
+                features.append(tag)
+            else:
+                outfit.append(tag)
+        return features, outfit
+
+    def _character_feature_colour_group(self, tag):
+        """Return ``"eyes"``/``"hair"`` when a tag is a competing colouring, else None."""
+        words = self._normalize_text(tag).split()
+        if len(words) < 2 or words[-1] not in self.CHARACTER_FEATURE_COLOUR_TARGETS:
+            return None
+        if not any(word in self.CHARACTER_COLOUR_WORDS for word in words):
+            return None
+        return words[-1]
+
+    def _collapse_character_feature_colours(self, value, rng):
+        parts = self._dedupe_prompt_tokens(value)
+        groups = {}
+        for tag in parts:
+            group = self._character_feature_colour_group(tag)
+            if group:
+                groups.setdefault(group, []).append(tag)
+
+        chosen = {}
+        for group, tags in groups.items():
+            chosen[group] = rng.choice(tags) if rng is not None and len(tags) > 1 else tags[0]
+
+        collapsed = []
+        emitted = set()
+        for tag in parts:
+            group = self._character_feature_colour_group(tag)
+            if not group:
+                collapsed.append(tag)
+                continue
+            if group in emitted:
+                continue
+            emitted.add(group)
+            collapsed.append(chosen[group])
+        return collapsed
+
+    def _sample_parts(self, value, count, rng):
+        unique = self._dedupe_prompt_tokens(value)
+        count = max(0, self._int_value(count, 0))
+        if count <= 0 or not unique or rng is None:
+            return []
+        if count >= len(unique):
+            return unique
+        return rng.sample(unique, count)
+
+    def _artist_entry(self, item):
+        name = str(item.get("name") or "").strip()
+        if not name:
+            return None
+        item_id = item.get("id") or ""
+        return {
+            "section": "artist",
+            "key": f"artist:{item_id or name}",
+            "title": name,
+            "subtitle": f"{item.get('post_count', 0)} works" if item.get("post_count") else "",
+            "preview": f"{self.ARTIST_PREVIEW_BASE}/{item_id}-p1.webp" if item_id else "",
+            "prompt_parts": [f"@{name}"],
+        }
+
+    def _character_entry(self, item, official_data):
+        import urllib.parse
+
+        name = str(item.get("name") or "").strip()
+        if not name:
+            return None
+        copyright = str(item.get("copyright") or "").strip()
+        official = official_data.get(self._official_character_key(item)) or {}
+        trigger = official.get("trigger") or (f"{name}, {copyright}" if copyright else name)
+        tags = self._split_prompt_tokens(official.get("tags"))
+        if not tags:
+            fallback = []
+            if item.get("gender"):
+                fallback.append(item.get("gender"))
+            if item.get("hair"):
+                fallback.append(f"{item.get('hair')} hair")
+            if item.get("eye"):
+                fallback.append(f"{item.get('eye')} eyes")
+            tags = fallback
+        tags = self._dedupe_prompt_tokens(tags)
+        feature_parts, outfit_parts = self._split_character_tags(tags)
+        raw_name = f"{name}, {copyright}" if copyright else name
+        return {
+            "section": "character",
+            "key": f"character:{name}||{copyright}",
+            "title": name,
+            "subtitle": copyright,
+            "preview": f"https://blobs.animadex.net/Outputs/thumbs/{urllib.parse.quote(raw_name, safe='')}.webp",
+            "trigger_parts": self._split_prompt_tokens(trigger),
+            "tag_parts": tags,
+            "feature_parts": feature_parts,
+            "outfit_parts": outfit_parts,
+        }
+
+    def _clothing_entry(self, item):
+        item_id = str(item.get("id") or "").strip()
+        title = str(item.get("name_zh") or item.get("name") or "").strip()
+        if not title:
+            return None
+        return {
+            "section": "clothing",
+            "key": f"clothing:{item_id or title}",
+            "title": title,
+            "subtitle": str(item.get("name") or ""),
+            "preview": str(item.get("preview") or ""),
+            "prompt_parts": self._split_prompt_tokens(item.get("tags")),
+        }
+
+    def _background_entry(self, item):
+        item_id = str(item.get("id") or "").strip()
+        title = str(item.get("name_zh") or item.get("name") or "").strip()
+        if not title:
+            return None
+        return {
+            "section": "background",
+            "key": f"background:{item_id or title}",
+            "title": title,
+            "subtitle": str(item.get("name") or ""),
+            "preview": str(item.get("preview") or ""),
+            "prompt_parts": self._split_prompt_tokens(item.get("tags")),
+        }
+
+    def _pose_entry(self, item):
+        item_id = str(item.get("id") or "").strip()
+        title = str(item.get("name_zh") or item.get("name") or "").strip()
+        if not title:
+            return None
+        return {
+            "section": "pose",
+            "key": f"pose:{item_id or title}",
+            "title": title,
+            "subtitle": str(item.get("name") or ""),
+            "preview": str(item.get("preview") or ""),
+            "prompt_parts": self._split_prompt_tokens(item.get("tags")),
+        }
+
+    @classmethod
+    def _load_danbooru_pools(cls):
+        """Danbooru attire tag pools bundled with the node, keyed by slot."""
+        data = cls._load_json_object(cls.DANBOORU_ATTIRE_FILE)
+        pools = {}
+        for slot in cls.DANBOORU_SLOT_ORDER:
+            tags = data.get(slot)
+            pools[slot] = [tag.strip() for tag in tags if isinstance(tag, str) and tag.strip()] if isinstance(tags, list) else []
+        return pools
+
+    @classmethod
+    def _load_danbooru_vocabulary(cls):
+        """Every Danbooru attire tag, used as a wearable-tag whitelist."""
+        data = cls._load_json_object(cls.DANBOORU_ATTIRE_FILE)
+        words = data.get(cls.DANBOORU_VOCABULARY_KEY)
+        if not isinstance(words, list):
+            return set()
+        return {word.strip().lower() for word in words if isinstance(word, str) and word.strip()}
+
+    def _danbooru_clothing_entry(self, slot, tag):
+        return {
+            "section": "clothing",
+            "key": f"clothing:danbooru:{slot}:{tag}",
+            "title": tag,
+            "subtitle": f"danbooru {slot}",
+            "preview": "",
+            "prompt_parts": [tag],
+        }
+
+    def _danbooru_clothing_entries(self, rng):
+        """Build one outfit from the Danbooru tag groups.
+
+        Exactly one main outfit is drawn - a random top paired with a random
+        bottom, a uniform or a traditional garment - so the categories can never
+        contradict each other.  Decoration, legwear and footwear are layered on
+        top afterwards.
+        """
+        pools = self._load_danbooru_pools()
+        if not pools.get("top") or not pools.get("bottom") or not pools.get("uniform") or not pools.get("traditional"):
+            return []
+
+        entries = []
+        variant = rng.choice(self.DANBOORU_MAIN_VARIANTS)
+        if variant == "top_bottom":
+            entries.append(self._danbooru_clothing_entry("top", rng.choice(pools["top"])))
+            entries.append(self._danbooru_clothing_entry("bottom", rng.choice(pools["bottom"])))
+        else:
+            entries.append(self._danbooru_clothing_entry(variant, rng.choice(pools[variant])))
+
+        for slot, probability in self.DANBOORU_LAYERED_SLOTS:
+            pool = pools.get(slot) or []
+            if not pool:
+                continue
+            if probability < 1 and rng.random() >= probability:
+                continue
+            entries.append(self._danbooru_clothing_entry(slot, rng.choice(pool)))
+        return entries
+
+    def _character_tag_clothing_entries(self, character_data, official_data, rng, attempts=40):
+        """Reuse another character's official tags as the outfit.
+
+        The trigger, gender words and eyes/hair words are left out, and what is
+        left is intersected with the Danbooru attire vocabulary so that body or
+        pose tags (``beard``, ``large breasts``, ...) never end up as clothing.
+        Only about a fifth of the roster carries two or more wearable tags, so the
+        draw is retried a few dozen times before giving up.
+        """
+        vocabulary = self._load_danbooru_vocabulary()
+        for _ in range(max(1, self._int_value(attempts, 1))):
+            items = self._pick_items(character_data, 1, rng)
+            if not items:
+                return []
+            entry = self._character_entry(items[0], official_data)
+            if not entry:
+                continue
+            outfit_parts = self._dedupe_prompt_tokens(entry.get("outfit_parts"))
+            if vocabulary:
+                outfit_parts = [tag for tag in outfit_parts if tag.lower() in vocabulary]
+            if len(outfit_parts) < 2:
+                continue
+            return [
+                {
+                    "section": "clothing",
+                    "key": f"clothing:character_tags:{entry['key']}",
+                    "title": entry["title"],
+                    "subtitle": entry.get("subtitle") or "",
+                    "preview": entry.get("preview") or "",
+                    "prompt_parts": outfit_parts,
+                }
+            ]
+        return []
+
+    def _resolve_clothing_entries(self, clothing_data, character_data, official_data, clothing_source, rng):
+        source = str(clothing_source or "")
+        if source not in self.CLOTHING_SOURCES:
+            source = self.CLOTHING_SOURCES[0]
+        if source == "random":
+            source = rng.choice(tuple(name for name in self.CLOTHING_SOURCES if name != "random"))
+
+        if source == "danbooru":
+            entries = self._danbooru_clothing_entries(rng)
+            if entries:
+                return entries
+
+        if source == "character_tags":
+            entries = self._character_tag_clothing_entries(character_data, official_data, rng)
+            if entries:
+                return entries
+
+        return [entry for entry in (self._clothing_entry(item) for item in self._pick_items(clothing_data, 1, rng)) if entry]
+
+    def _entry_parts(self, entry, section, character_detail, rng=None, character_options=None):
+        if section != "character":
+            return self._split_prompt_tokens(entry.get("prompt_parts"))
+
+        parts = self._split_prompt_tokens(entry.get("trigger_parts"))
+        if character_detail == "trigger_tags":
+            parts.extend(self._split_prompt_tokens(entry.get("tag_parts")))
+        elif character_detail == "trigger_random_tags":
+            options = character_options or {}
+            # Eyes/hair words ride along with the trigger so the character keeps
+            # looking like itself, while the remaining tags are reshuffled to
+            # multiply the reachable combinations.
+            if self._truthy(options.get("keep_features"), True):
+                parts.extend(self._collapse_character_feature_colours(entry.get("feature_parts"), rng))
+            parts.extend(self._sample_parts(entry.get("outfit_parts"), options.get("tag_count", 0), rng))
+        return parts
+
+    def _append_parts(self, output_parts, seen, entries, section, character_detail, rng=None, character_options=None):
+        for entry in entries:
+            for part in self._entry_parts(entry, section, character_detail, rng, character_options):
+                key = part.lower()
+                if key and key not in seen:
+                    seen.add(key)
+                    output_parts.append(part)
+
+    def _find_workflow_node(self, workflow, unique_id):
+        if not isinstance(workflow, dict):
+            return None
+        nodes = workflow.get("nodes")
+        if not isinstance(nodes, list):
+            return None
+        unique_id_text = str(unique_id)
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            node_id = node.get("id")
+            if str(node_id) == unique_id_text:
+                return node
+        return None
+
+    def _record_resolved_prompt(self, extra_pnginfo, unique_id, selected):
+        """Store the draw in the image metadata and on the node of the saved workflow."""
+        if not isinstance(extra_pnginfo, dict):
+            return
+        node_id = str(unique_id)
+        records = extra_pnginfo.setdefault("anima_prompt_composer", {})
+        if not isinstance(records, dict):
+            records = {}
+            extra_pnginfo["anima_prompt_composer"] = records
+        records[node_id] = {
+            "node_id": node_id,
+            "resolved_prompt": selected["_resolved_prompt"],
+            "selected": selected,
+        }
+
+        workflow_node = self._find_workflow_node(extra_pnginfo.get("workflow"), node_id)
+        if workflow_node:
+            properties = workflow_node.get("properties")
+            if not isinstance(properties, dict):
+                properties = {}
+                workflow_node["properties"] = properties
+            properties[self.SELECTION_PROPERTY] = selected
+
+    def _truthy(self, value, default=False):
+        if isinstance(value, bool):
+            return value
+        if value is None:
+            return default
+        if isinstance(value, (int, float)):
+            return value != 0
+        value_text = str(value).strip().lower()
+        if value_text in ("true", "1", "yes", "on"):
+            return True
+        if value_text in ("false", "0", "no", "off"):
+            return False
+        return default
+
+    def _int_value(self, value, default=0):
+        try:
+            return int(value)
+        except Exception:
+            return default
+
+    def _resolve_prompt_data(
+        self,
+        enable_artist=True,
+        enable_character=True,
+        enable_clothing=True,
+        enable_background=True,
+        enable_pose=True,
+        character_detail="trigger",
+        seed=-1,
+        artist_count=1,
+        character_seed=-1,
+        character_tag_count=3,
+        character_keep_features=True,
+        clothing_seed=-1,
+        clothing_source="author",
+    ):
+        import random
+
+        artist_data = self._load_js_array("data.js")
+        character_data = self._load_js_array("character_data.js")
+        clothing_data = self._load_js_array("clothing_data.js")
+        background_data = self._load_js_array("background_data.js")
+        pose_data = self._load_js_array("pose_data.js")
+        official_data = self._load_json_object("character_official_data.json")
+
+        seed_value = self._int_value(seed, -1)
+        rng = random.SystemRandom() if seed_value < 0 else random.Random(seed_value)
+        character_rng = self._section_rng(character_seed, rng)
+        clothing_rng = self._section_rng(clothing_seed, rng)
+
+        # Draw order stays artist -> character -> clothing -> background -> pose so
+        # that existing fixed seeds keep producing the exact same prompt.
+        artist_items = self._pick_items(artist_data, self._int_value(artist_count, 1), rng) if self._truthy(enable_artist, True) else []
+        character_items = self._pick_items(character_data, 1, character_rng) if self._truthy(enable_character, True) else []
+        character_entries = [entry for entry in (self._character_entry(item, official_data) for item in character_items) if entry]
+        if self._truthy(enable_clothing, True):
+            clothing_entries = self._resolve_clothing_entries(
+                clothing_data, character_data, official_data, clothing_source, clothing_rng
+            )
+        else:
+            clothing_entries = []
+        background_items = self._pick_items(background_data, 1, rng) if self._truthy(enable_background, True) else []
+        pose_items = self._pick_items(pose_data, 1, rng) if self._truthy(enable_pose, True) else []
+
+        selected = {
+            "artist": [entry for entry in (self._artist_entry(item) for item in artist_items) if entry],
+            "character": character_entries,
+            "clothing": clothing_entries,
+            "background": [entry for entry in (self._background_entry(item) for item in background_items) if entry],
+            "pose": [entry for entry in (self._pose_entry(item) for item in pose_items) if entry],
+        }
+
+        output_parts = []
+        seen = set()
+        character_options = {
+            "tag_count": self._int_value(character_tag_count, 0),
+            "keep_features": self._truthy(character_keep_features, True),
+        }
+        self._append_parts(output_parts, seen, selected["artist"], "artist", character_detail, rng)
+        self._append_parts(
+            output_parts, seen, selected["character"], "character", character_detail, character_rng, character_options
+        )
+        self._append_parts(output_parts, seen, selected["clothing"], "clothing", character_detail, rng)
+        self._append_parts(output_parts, seen, selected["background"], "background", character_detail, rng)
+        self._append_parts(output_parts, seen, selected["pose"], "pose", character_detail, rng)
+
+        text = ", ".join(output_parts)
+        if text:
+            text += ", "
+
+        selected["_resolved_prompt"] = text
+        return selected, text
+
+    def compose_prompt(
+        self,
+        seed,
+        enable_artist,
+        artist_count,
+        enable_character,
+        character_detail,
+        character_tag_count=3,
+        character_keep_features=True,
+        character_seed=-1,
+        enable_clothing=True,
+        clothing_source="author",
+        clothing_seed=-1,
+        enable_background=True,
+        enable_pose=True,
+        extra_pnginfo=None,
+        unique_id=None,
+    ):
+        selected, text = self._resolve_prompt_data(
+            enable_artist=enable_artist,
+            enable_character=enable_character,
+            enable_clothing=enable_clothing,
+            enable_background=enable_background,
+            enable_pose=enable_pose,
+            character_detail=character_detail,
+            seed=seed,
+            artist_count=artist_count,
+            character_seed=character_seed,
+            character_tag_count=character_tag_count,
+            character_keep_features=character_keep_features,
+            clothing_seed=clothing_seed,
+            clothing_source=clothing_source,
+        )
+        self._record_resolved_prompt(extra_pnginfo, unique_id, selected)
+        return {"ui": {"anima_prompt_composer": [selected]}, "result": (text,)}
+
+from .lora_manager.nodes import AnimaMultiLoraLoader
+
+NODE_CLASS_MAPPINGS = {
+    "AnimaArtistSelector": AnimaArtistSelector,
+    "AnimaCharacterSelector": AnimaCharacterSelector,
+    "AnimaClothingSelector": AnimaClothingSelector,
+    "AnimaBackgroundSelector": AnimaBackgroundSelector,
+    "AnimaPoseSelector": AnimaPoseSelector,
+    "AnimaPromptPlus": AnimaPromptPlus,
+    "AnimaPromptPlusClipEncode": AnimaPromptPlusClipEncode,
+    "AnimaPromptComposer": AnimaPromptComposer,
+    "AnimaMultiLoraLoader": AnimaMultiLoraLoader
+}
+
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "AnimaArtistSelector": "Anima Artist Selector",
+    "AnimaCharacterSelector": "Anima Character Selector",
+    "AnimaClothingSelector": "Anima Clothing Selector",
+    "AnimaBackgroundSelector": "Anima Background Selector",
+    "AnimaPoseSelector": "Anima Pose Selector",
+    "AnimaPromptPlus": "Anima Prompt",
+    "AnimaPromptPlusClipEncode": "Anima Prompt Plus",
+    "AnimaPromptComposer": "Anima Prompt Random Draw",
+    "AnimaMultiLoraLoader": "Multi LoRA Loader (All Models / Anima)"
+}
+
+# ----------------- 后端持久化 API 路由 -----------------
+import folder_paths
+from server import PromptServer
+from aiohttp import ClientSession, ClientTimeout, web
+import json
+import os
+import hashlib
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+
+SELECTOR_RANDOM_PROPERTY = "anima_selector_random"
+
+SELECTOR_RANDOM_INPUTS = {
+    "AnimaArtistSelector": {"artist": "artist_tags"},
+    "AnimaCharacterSelector": {"character": "character_tags"},
+    "AnimaClothingSelector": {"clothing": "clothing_tags"},
+    "AnimaBackgroundSelector": {"background": "background_tags"},
+    "AnimaPoseSelector": {"pose": "pose_tags"},
+}
+
+# Prompt nodes keep their random sections per text box inside prompt_boxes.
+PROMPT_BOX_NODES = ("AnimaPromptPlus", "AnimaPromptPlusClipEncode")
+
+SELECTOR_WIDGET_ORDERS = {
+    "AnimaArtistSelector": ["artist_tags", "extra_text"],
+    "AnimaCharacterSelector": ["character_tags", "extra_text"],
+    "AnimaClothingSelector": ["clothing_tags", "extra_text"],
+    "AnimaBackgroundSelector": ["background_tags", "extra_text"],
+    "AnimaPoseSelector": ["pose_tags", "extra_text"],
+    "AnimaPromptPlus": ["prompt_boxes", "separator"],
+    "AnimaPromptPlusClipEncode": ["prompt_boxes", "separator"],
+}
+
+def _selector_random_state(workflow_node):
+    if not isinstance(workflow_node, dict):
+        return {}
+    properties = workflow_node.get("properties")
+    if not isinstance(properties, dict):
+        return {}
+    state = properties.get(SELECTOR_RANDOM_PROPERTY)
+    return state if isinstance(state, dict) else {}
+
+def _selector_random_enabled(workflow_node, section):
+    value = _selector_random_state(workflow_node).get(section)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value or "").strip().lower() in ("true", "1", "yes", "on")
+
+def _set_selector_workflow_widget_value(workflow_node, class_type, input_name, value):
+    if not isinstance(workflow_node, dict):
+        return
+    widgets_values = workflow_node.get("widgets_values")
+    if isinstance(widgets_values, dict):
+        widgets_values[input_name] = value
+        return
+    if not isinstance(widgets_values, list):
+        return
+    order = SELECTOR_WIDGET_ORDERS.get(class_type) or []
+    try:
+        index = order.index(input_name)
+    except ValueError:
+        return
+    while len(widgets_values) <= index:
+        widgets_values.append("")
+    widgets_values[index] = value
+
+def _selector_random_text(composer, section):
+    selected, text = composer._resolve_prompt_data(
+        section == "artist",
+        section == "character",
+        section == "clothing",
+        section == "background",
+        section == "pose",
+        "trigger",
+        -1,
+        1,
+    )
+    return text, selected.get(section, [])
+
+def _record_selector_random(extra_pnginfo, node_id, class_type, section, input_name, text, selected):
+    if not isinstance(extra_pnginfo, dict):
+        return
+    records = extra_pnginfo.setdefault("anima_selector_random", {})
+    if not isinstance(records, dict):
+        records = {}
+        extra_pnginfo["anima_selector_random"] = records
+    records[f"{node_id}:{section}"] = {
+        "node_id": str(node_id),
+        "class_type": class_type,
+        "section": section,
+        "input": input_name,
+        "text": text,
+        "selected": selected,
+    }
+
+def _resolve_anima_selector_random_nodes(prompt, extra_pnginfo, composer):
+    workflow = extra_pnginfo.get("workflow") if isinstance(extra_pnginfo, dict) else None
+    for node_id, node in list(prompt.items()):
+        if not isinstance(node, dict):
+            continue
+        class_type = node.get("class_type")
+        section_inputs = SELECTOR_RANDOM_INPUTS.get(class_type)
+        if not section_inputs:
+            continue
+
+        workflow_node = composer._find_workflow_node(workflow, node_id)
+        if not workflow_node:
+            continue
+        inputs = node.setdefault("inputs", {})
+        if not isinstance(inputs, dict):
+            continue
+
+        for section, input_name in section_inputs.items():
+            if not _selector_random_enabled(workflow_node, section):
+                continue
+            current_value = inputs.get(input_name)
+            if isinstance(current_value, list):
+                continue
+            text, selected = _selector_random_text(composer, section)
+            if not text:
+                continue
+            inputs[input_name] = text
+            _set_selector_workflow_widget_value(workflow_node, class_type, input_name, text)
+            _record_selector_random(extra_pnginfo, node_id, class_type, section, input_name, text, selected)
+
+def _resolve_prompt_box_random_nodes(prompt, extra_pnginfo, composer):
+    workflow = extra_pnginfo.get("workflow")
+    for node_id, node in list(prompt.items()):
+        if not isinstance(node, dict) or node.get("class_type") not in PROMPT_BOX_NODES:
+            continue
+        inputs = node.get("inputs")
+        prompt_boxes = inputs.get("prompt_boxes") if isinstance(inputs, dict) else None
+        if not isinstance(prompt_boxes, str):
+            continue
+
+        boxes = json.loads(prompt_boxes)
+        drawn = False
+        for index, box in enumerate(boxes):
+            parts = []
+            for section in box.get("random") or []:
+                text, selected = _selector_random_text(composer, section)
+                if not text:
+                    continue
+                parts.extend(part.strip() for part in text.split(",") if part.strip())
+                _record_selector_random(extra_pnginfo, node_id, node["class_type"], f"{index}:{section}", "prompt_boxes", text, selected)
+            if parts:
+                box["text"] = f"{', '.join(parts)}, "
+                box.pop("picks", None)
+                drawn = True
+        if drawn:
+            inputs["prompt_boxes"] = json.dumps(boxes, ensure_ascii=False)
+            workflow_node = composer._find_workflow_node(workflow, node_id)
+            _set_selector_workflow_widget_value(workflow_node, node["class_type"], "prompt_boxes", inputs["prompt_boxes"])
+
+def _resolve_anima_prompt_plus_clip_nodes(prompt, extra_pnginfo, prompt_plus):
+    updates = {}
+    for node_id, node in list(prompt.items()):
+        if not isinstance(node, dict) or node.get("class_type") != "AnimaPromptPlusClipEncode":
+            continue
+        inputs = node.setdefault("inputs", {})
+        if not isinstance(inputs, dict) or not isinstance(inputs.get("prompt_boxes"), str):
+            continue
+
+        resolved_text = prompt_plus._compose_prompt_text(inputs["prompt_boxes"], inputs.get("separator", ", "))
+        inputs["text"] = resolved_text
+
+        if isinstance(extra_pnginfo, dict):
+            records = extra_pnginfo.setdefault("anima_prompt", {})
+            if not isinstance(records, dict):
+                records = {}
+                extra_pnginfo["anima_prompt"] = records
+            records[str(node_id)] = {"positive": resolved_text}
+
+        updates[str(node_id)] = {
+            "prompt_boxes": inputs["prompt_boxes"],
+            "separator": inputs.get("separator", ", "),
+        }
+    return updates
+
+def _install_anima_prompt_composer_queue_resolver():
+    if getattr(PromptServer.instance, "_anima_prompt_composer_resolver_installed", False):
+        return
+    PromptServer.instance._anima_prompt_composer_resolver_installed = True
+
+    def resolve_anima_prompt_composer_nodes(json_data):
+        try:
+            prompt = json_data.get("prompt")
+            if not isinstance(prompt, dict):
+                return json_data
+
+            extra_data = json_data.setdefault("extra_data", {})
+            if not isinstance(extra_data, dict):
+                return json_data
+            extra_pnginfo = extra_data.setdefault("extra_pnginfo", {})
+            if not isinstance(extra_pnginfo, dict):
+                return json_data
+
+            composer = AnimaPromptComposer()
+            _resolve_anima_selector_random_nodes(prompt, extra_pnginfo, composer)
+            _resolve_prompt_box_random_nodes(prompt, extra_pnginfo, composer)
+            prompt_plus_updates = _resolve_anima_prompt_plus_clip_nodes(
+                prompt,
+                extra_pnginfo,
+                AnimaPromptPlus(),
+            )
+            if prompt_plus_updates:
+                PromptServer.instance.send_sync(
+                    "anima.prompt_plus_resolved",
+                    {"nodes": prompt_plus_updates},
+                    json_data.get("client_id"),
+                )
+        except Exception as e:
+            print(f"[Anima Tools] Failed to resolve random prompt metadata before queue: {e}")
+        return json_data
+
+    PromptServer.instance.add_on_prompt_handler(resolve_anima_prompt_composer_nodes)
+
+_install_anima_prompt_composer_queue_resolver()
+
+def get_favorites_path():
+    try:
+        user_dir = folder_paths.get_user_directory()
+    except AttributeError:
+        # 降级方案：寻找 ComfyUI 根目录下的 user 文件夹
+        user_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "user"))
+        if not os.path.exists(user_dir):
+            user_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "user"))
+    
+    os.makedirs(user_dir, exist_ok=True)
+    return os.path.join(user_dir, "anima_tools_favorites.json")
+
+FAVORITE_SECTIONS = ["artist", "character", "lora", "clothing", "background", "pose", "qianteng", "raven", "composition_style", "my_tags"]
+
+def get_default_favorites_data():
+    return {
+        key: {
+            "groups": [{"id": "default", "name": "Default Favorites", "isSystem": True}],
+            "items": []
+        }
+        for key in FAVORITE_SECTIONS
+    }
+
+def normalize_favorites_data(data):
+    default_data = get_default_favorites_data()
+    if not isinstance(data, dict):
+        data = {}
+    normalized = {}
+    for key in FAVORITE_SECTIONS:
+        section = data.get(key)
+        if not isinstance(section, dict):
+            section = {}
+        groups = section.get("groups")
+        if not isinstance(groups, list):
+            groups = default_data[key]["groups"].copy()
+        elif not any(isinstance(g, dict) and g.get("id") == "default" for g in groups):
+            groups = [default_data[key]["groups"][0], *groups]
+        for group in groups:
+            if isinstance(group, dict) and group.get("id") == "default" and group.get("isSystem", True):
+                group["name"] = "Default Favorites"
+                group["isSystem"] = True
+        items = section.get("items")
+        if not isinstance(items, list):
+            items = []
+        normalized[key] = {"groups": groups, "items": items}
+    return normalized
+
+def load_favorites_data():
+    path = get_favorites_path()
+    if not os.path.exists(path):
+        return get_default_favorites_data()
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        if not content:
+            return get_default_favorites_data()
+        return normalize_favorites_data(json.loads(content))
+    except Exception as e:
+        print(f"[Anima Tools] Error reading favorites: {e}")
+        return get_default_favorites_data()
+
+def merge_favorites_data(existing, incoming):
+    merged = normalize_favorites_data(existing)
+    if not isinstance(incoming, dict):
+        raise ValueError("Favorites payload must be a JSON object")
+    for key in FAVORITE_SECTIONS:
+        if key in incoming:
+            section = incoming.get(key)
+            if not isinstance(section, dict):
+                raise ValueError(f"Favorites section '{key}' must be an object")
+            merged[key] = normalize_favorites_data({key: section})[key]
+    return merged
+
+@PromptServer.instance.routes.get("/anima-tools/favorites")
+async def get_favorites_api(request):
+    return web.json_response(load_favorites_data())
+
+@PromptServer.instance.routes.post("/anima-tools/favorites")
+async def save_favorites_api(request):
+    try:
+        raw_body = await request.text()
+        if not raw_body.strip():
+            return web.json_response({"success": False, "error": "Empty favorites payload"}, status=400)
+        try:
+            body = json.loads(raw_body)
+        except json.JSONDecodeError as decode_error:
+            return web.json_response(
+                {"success": False, "error": f"Invalid favorites payload: {decode_error}"},
+                status=400,
+            )
+        path = get_favorites_path()
+        data = merge_favorites_data(load_favorites_data(), body)
+        if os.path.exists(path):
+            backup_path = path + ".bak"
+            try:
+                with open(path, "r", encoding="utf-8") as src, open(backup_path, "w", encoding="utf-8") as dst:
+                    dst.write(src.read())
+            except Exception as backup_error:
+                print(f"[Anima Tools] Warning: failed to backup favorites: {backup_error}")
+        
+        # 原子写入：先写入 .tmp 文件再覆盖
+        tmp_path = path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            
+        os.replace(tmp_path, path)
+        return web.json_response({"success": True, "path": path})
+    except Exception as e:
+        print(f"[Anima Tools] Error saving favorites: {e}")
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+# "My Tags" is the user's own tag library: my_tags.json plus cover images, kept in the ComfyUI user
+# directory so updating or reinstalling the plugin never touches it.
+MY_TAGS_COVER_NAME = re.compile(r"^[0-9a-f]{32}\.webp$")
+MY_TAGS_COVER_MAX_BYTES = 4 * 1024 * 1024
+
+def get_my_tags_dir():
+    path = os.path.join(os.path.dirname(get_favorites_path()), "anima_tools_my_tags")
+    os.makedirs(os.path.join(path, "covers"), exist_ok=True)
+    return path
+
+def load_my_tags():
+    path = os.path.join(get_my_tags_dir(), "my_tags.json")
+    data = {}
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    return {
+        "categories": data.get("categories") if isinstance(data.get("categories"), list) else [],
+        "items": data.get("items") if isinstance(data.get("items"), list) else [],
+    }
+
+@PromptServer.instance.routes.get("/anima-tools/my-tags")
+async def get_my_tags_api(request):
+    try:
+        return web.json_response({**load_my_tags(), "path": get_my_tags_dir()})
+    except Exception as e:
+        print(f"[Anima Tools] Error reading My Tags: {e}")
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+@PromptServer.instance.routes.post("/anima-tools/my-tags")
+async def save_my_tags_api(request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict) or not isinstance(body.get("categories"), list) or not isinstance(body.get("items"), list):
+            return web.json_response({"success": False, "error": "Expected categories and items lists"}, status=400)
+        folder = get_my_tags_dir()
+        path = os.path.join(folder, "my_tags.json")
+        if os.path.exists(path):
+            with open(path, "rb") as src, open(path + ".bak", "wb") as dst:
+                dst.write(src.read())
+        tmp_path = path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump({"categories": body["categories"], "items": body["items"]}, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, path)
+        # Covers are uploaded right before the save that references them, so unreferenced ones are leftovers.
+        used = {item.get("cover") for item in body["items"] if isinstance(item, dict)}
+        covers = os.path.join(folder, "covers")
+        for name in os.listdir(covers):
+            if MY_TAGS_COVER_NAME.match(name) and name not in used:
+                os.remove(os.path.join(covers, name))
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Anima Tools] Error saving My Tags: {e}")
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+@PromptServer.instance.routes.post("/anima-tools/my-tags/cover")
+async def upload_my_tags_cover_api(request):
+    data = await request.read()
+    if len(data) > MY_TAGS_COVER_MAX_BYTES or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return web.json_response({"success": False, "error": "Expected a WebP image up to 4 MB"}, status=400)
+    name = f"{uuid.uuid4().hex}.webp"
+    with open(os.path.join(get_my_tags_dir(), "covers", name), "wb") as f:
+        f.write(data)
+    return web.json_response({"success": True, "cover": name})
+
+@PromptServer.instance.routes.get("/anima-tools/my-tags/cover/{name}")
+async def get_my_tags_cover_api(request):
+    name = request.match_info["name"]
+    path = os.path.join(get_my_tags_dir(), "covers", name)
+    if not MY_TAGS_COVER_NAME.match(name) or not os.path.isfile(path):
+        return web.Response(status=404)
+    return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+ANIMADEX_CHARACTER_SEARCH_API = "https://animadex.net/api/characters/search"
+ANIMADEX_CHARACTER_THUMB_BASE = "https://blobs.animadex.net/Outputs/thumbs"
+ANIMADEX_PREVIEW_MAX_BYTES = 8 * 1024 * 1024
+_animadex_character_cache = {}
+_animadex_character_cache_lock = threading.Lock()
+_animadex_character_cache_ttl = 60 * 60 * 12
+
+def _normalize_animadex_text(value: str) -> str:
+    return " ".join(str(value or "").strip().lower().replace("_", " ").split())
+
+def _animadex_character_cache_key(name: str, copyright: str) -> str:
+    return f"{_normalize_animadex_text(name)}||{_normalize_animadex_text(copyright)}"
+
+def _animadex_character_preview_url(name: str, copyright: str) -> str:
+    raw_name = f"{name}, {copyright}" if copyright else name
+    encoded_name = urllib.parse.quote(raw_name, safe="")
+    return f"{ANIMADEX_CHARACTER_THUMB_BASE}/{encoded_name}.webp"
+
+def _select_animadex_character_result(results: list, name: str, copyright: str) -> dict | None:
+    if not results:
+        return None
+
+    target_name = _normalize_animadex_text(name)
+    target_copyright = _normalize_animadex_text(copyright)
+    target_trigger = _normalize_animadex_text(f"{name}, {copyright}" if copyright else name)
+    target_slug = target_name.replace(" ", "_")
+
+    for item in results:
+        trigger = _normalize_animadex_text(item.get("trigger", ""))
+        item_name = _normalize_animadex_text(item.get("name", ""))
+        item_copyright = _normalize_animadex_text(item.get("copyright", ""))
+        item_slug = _normalize_animadex_text(item.get("slug", "")).replace(" ", "_")
+        if trigger == target_trigger:
+            return item
+        if item_slug == target_slug and (not target_copyright or item_copyright == target_copyright):
+            return item
+        if item_name == target_name and (not target_copyright or item_copyright == target_copyright):
+            return item
+
+    return results[0]
+
+def _compact_animadex_character_item(item: dict | None) -> dict | None:
+    if not item:
+        return None
+    return {
+        "slug": item.get("slug", ""),
+        "name": item.get("name", ""),
+        "copyright": item.get("copyright", ""),
+        "copyright_name": item.get("copyright_name", ""),
+        "trigger": item.get("trigger", ""),
+        "tags": item.get("tags") if isinstance(item.get("tags"), list) else [],
+        "count": item.get("count", 0),
+        "url": item.get("url", ""),
+        "thumb_url": item.get("thumb_url", ""),
+        "img_url": item.get("img_url", ""),
+    }
+
+def _fetch_animadex_character(name: str, copyright: str) -> dict | None:
+    query_text = f"{name}, {copyright}" if copyright else name
+    params = urllib.parse.urlencode({
+        "q": query_text,
+        "sort": "count",
+        "page": "1",
+    })
+    url = f"{ANIMADEX_CHARACTER_SEARCH_API}?{params}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "ComfyUI-Anima-Tools/1.0",
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        charset = resp.headers.get_content_charset() or "utf-8"
+        data = json.loads(resp.read().decode(charset, errors="replace"))
+    return _compact_animadex_character_item(_select_animadex_character_result(data.get("results") or [], name, copyright))
+
+@PromptServer.instance.routes.get("/anima-tools/character/official")
+async def get_official_character_api(request):
+    name = str(request.query.get("name", "")).strip()
+    copyright = str(request.query.get("copyright", "")).strip()
+    if not name:
+        return web.json_response({"success": False, "error": "Missing character name"}, status=400)
+    if len(name) > 160 or len(copyright) > 160:
+        return web.json_response({"success": False, "error": "Query is too long"}, status=400)
+
+    cache_key = _animadex_character_cache_key(name, copyright)
+    now = time.time()
+    with _animadex_character_cache_lock:
+        cached = _animadex_character_cache.get(cache_key)
+        if cached and now - cached.get("time", 0) < _animadex_character_cache_ttl:
+            return web.json_response(cached["payload"])
+
+    try:
+        item = _fetch_animadex_character(name, copyright)
+        payload = {"success": bool(item), "item": item}
+        with _animadex_character_cache_lock:
+            _animadex_character_cache[cache_key] = {"time": now, "payload": payload}
+        return web.json_response(payload)
+    except Exception as e:
+        print(f"[Anima Tools] Error fetching AnimaDex official character tags: {e}")
+        return web.json_response({"success": False, "error": str(e)}, status=502)
+
+async def _read_remote_preview(session, source_url: str):
+    try:
+        async with session.get(source_url, allow_redirects=False) as upstream:
+            if upstream.status != 200:
+                return None
+            content_type = str(upstream.headers.get("Content-Type", "")).split(";", 1)[0].strip().lower()
+            if not content_type.startswith("image/"):
+                return None
+            image_data = bytearray()
+            async for chunk in upstream.content.iter_chunked(64 * 1024):
+                image_data.extend(chunk)
+                if len(image_data) > ANIMADEX_PREVIEW_MAX_BYTES:
+                    return None
+            if not image_data:
+                return None
+            return bytes(image_data), content_type
+    except Exception:
+        return None
+
+async def _proxy_remote_previews(source_urls: list[str], preview_kind: str):
+    try:
+        timeout = ClientTimeout(total=15)
+        headers = {
+            "User-Agent": "ComfyUI-Anima-Tools/1.0",
+            "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
+        }
+        async with ClientSession(timeout=timeout, headers=headers) as session:
+            for source_url in source_urls:
+                preview = await _read_remote_preview(session, source_url)
+                if preview:
+                    image_data, content_type = preview
+                    break
+            else:
+                return web.Response(status=404)
+        return web.Response(
+            body=image_data,
+            content_type=content_type,
+            headers={"Cache-Control": "public, max-age=604800, immutable"},
+        )
+    except Exception as e:
+        print(f"[Anima Tools] Error proxying AnimaDex {preview_kind} preview: {e}")
+        return web.Response(status=502)
+
+@PromptServer.instance.routes.get("/anima-tools/character/preview")
+async def get_character_preview_api(request):
+    name = str(request.query.get("name", "")).strip()
+    copyright = str(request.query.get("copyright", "")).strip()
+    if not name:
+        return web.Response(status=400)
+    if len(name) > 160 or len(copyright) > 160:
+        return web.Response(status=400)
+    return await _proxy_remote_previews(
+        [_animadex_character_preview_url(name, copyright)],
+        "character",
+    )

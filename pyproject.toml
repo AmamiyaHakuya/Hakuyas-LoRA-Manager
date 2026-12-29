@@ -1,0 +1,20 @@
+[project]
+name = "comfyui-anima-tools"
+version = "3.4.0"
+description = "ComfyUI nodes for anime artist, character, clothing, background, random prompt composition, and Anima LoRA search, download, and loading workflows"
+readme = "README.md"
+license = { text = "MIT" }
+keywords = ["comfyui", "anime", "artist-style", "character-tags", "lora-loader", "prompt-generator"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.comfy]
+PublisherId = ""
+DisplayName = "Anima-Tools"
+Icon = ""
+Banner = ""

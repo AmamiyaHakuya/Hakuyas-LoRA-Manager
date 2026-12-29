@@ -1,0 +1,270 @@
+{
+  "AnimaArtistSelector": {
+    "display_name": "Anima Artist Selector",
+    "description": "Pick artist tags visually and output them after the optional upstream text, followed by the extra text. Chain several selectors through opt_prompt.",
+    "inputs": {
+      "artist_tags": {
+        "name": "Artist Tags",
+        "tooltip": "Filled by the artist selector and editable by hand. Artist names are written as @name."
+      },
+      "extra_text": {
+        "name": "Extra Text",
+        "tooltip": "Text appended after the selected tags."
+      },
+      "opt_prompt": {
+        "name": "Upstream Prompt",
+        "tooltip": "Optional text placed before the selected tags, for example the output of another selector."
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaCharacterSelector": {
+    "display_name": "Anima Character Selector",
+    "description": "Pick character tags visually and output them after the optional upstream text, followed by the extra text. Chain several selectors through opt_prompt.",
+    "inputs": {
+      "character_tags": {
+        "name": "Character Tags",
+        "tooltip": "Filled by the character selector and editable by hand."
+      },
+      "extra_text": {
+        "name": "Extra Text",
+        "tooltip": "Text appended after the selected tags."
+      },
+      "opt_prompt": {
+        "name": "Upstream Prompt",
+        "tooltip": "Optional text placed before the selected tags, for example the output of another selector."
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaClothingSelector": {
+    "display_name": "Anima Clothing Selector",
+    "description": "Pick clothing tags visually and output them after the optional upstream text, followed by the extra text. Chain several selectors through opt_prompt.",
+    "inputs": {
+      "clothing_tags": {
+        "name": "Clothing Tags",
+        "tooltip": "Filled by the clothing selector and editable by hand."
+      },
+      "extra_text": {
+        "name": "Extra Text",
+        "tooltip": "Text appended after the selected tags."
+      },
+      "opt_prompt": {
+        "name": "Upstream Prompt",
+        "tooltip": "Optional text placed before the selected tags, for example the output of another selector."
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaBackgroundSelector": {
+    "display_name": "Anima Background Selector",
+    "description": "Pick background tags visually and output them after the optional upstream text, followed by the extra text. Chain several selectors through opt_prompt.",
+    "inputs": {
+      "background_tags": {
+        "name": "Background Tags",
+        "tooltip": "Filled by the background selector and editable by hand."
+      },
+      "extra_text": {
+        "name": "Extra Text",
+        "tooltip": "Text appended after the selected tags."
+      },
+      "opt_prompt": {
+        "name": "Upstream Prompt",
+        "tooltip": "Optional text placed before the selected tags, for example the output of another selector."
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaPoseSelector": {
+    "display_name": "Anima Pose Selector",
+    "description": "Pick pose tags visually and output them after the optional upstream text, followed by the extra text. Chain several selectors through opt_prompt.",
+    "inputs": {
+      "pose_tags": {
+        "name": "Pose Tags",
+        "tooltip": "Filled by the pose selector and editable by hand."
+      },
+      "extra_text": {
+        "name": "Extra Text",
+        "tooltip": "Text appended after the selected tags."
+      },
+      "opt_prompt": {
+        "name": "Upstream Prompt",
+        "tooltip": "Optional text placed before the selected tags, for example the output of another selector."
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaPromptPlus": {
+    "display_name": "Anima Prompt",
+    "description": "Joins a list of text boxes from top to bottom. The Select button at the top right of each box opens the full prompt selector and writes the picked tags into that box; boxes can be added, removed and reordered.",
+    "inputs": {
+      "prompt_boxes": {
+        "name": "Text boxes"
+      },
+      "separator": {
+        "name": "Separator",
+        "tooltip": "The delimiter used to join cleaned prompt parts. Defaults to ', '."
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaPromptPlusClipEncode": {
+    "display_name": "Anima Prompt Plus",
+    "description": "Builds the positive prompt from the same text boxes as Anima Prompt and encodes it directly with CLIP. The resolved text is also returned and written to Anima PNG metadata.",
+    "inputs": {
+      "clip": {
+        "name": "CLIP",
+        "tooltip": "The CLIP model used to tokenize and encode the composed positive prompt."
+      },
+      "prompt_boxes": {
+        "name": "Text boxes"
+      },
+      "separator": {
+        "name": "Separator",
+        "tooltip": "The delimiter used to join cleaned prompt parts. Defaults to ', '."
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "positive"
+      },
+      "1": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaPromptComposer": {
+    "display_name": "Anima Prompt Random Draw",
+    "description": "Randomly draw artist, character, clothing, background, and pose prompt tags from the full built-in data range at workflow runtime.",
+    "inputs": {
+      "enable_artist": {
+        "name": "Enable Artist",
+        "tooltip": "When disabled, artist candidates are ignored and not included in the output."
+      },
+      "enable_character": {
+        "name": "Enable Character",
+        "tooltip": "When disabled, character candidates are ignored and not included in the output."
+      },
+      "enable_clothing": {
+        "name": "Enable Clothing",
+        "tooltip": "When disabled, clothing candidates are ignored and not included in the output."
+      },
+      "enable_background": {
+        "name": "Enable Background",
+        "tooltip": "When disabled, background candidates are ignored and not included in the output."
+      },
+      "enable_pose": {
+        "name": "Enable Pose",
+        "tooltip": "When disabled, pose candidates are ignored and not included in the output."
+      },
+      "character_detail": {
+        "name": "Character Detail",
+        "tooltip": "Choose whether character output uses only the trigger, the trigger plus every feature tag, or the trigger plus a random slice of the feature tags.",
+        "values": {
+          "trigger": "Trigger Only",
+          "trigger_tags": "Trigger + Tags",
+          "trigger_random_tags": "Trigger + Random Tags"
+        }
+      },
+      "seed": {
+        "name": "Seed",
+        "tooltip": "Use -1 for a fresh random result each run, or a fixed number for reproducible random selection."
+      },
+      "artist_count": {
+        "name": "Artist Count",
+        "tooltip": "Number of random artists to use. Character, clothing, background, and pose always select one each when enabled."
+      },
+      "character_seed": {
+        "name": "Character Seed",
+        "tooltip": "Use -1 to follow the main seed, or a fixed number to lock the character on its own while the rest keeps rerolling."
+      },
+      "character_tag_count": {
+        "name": "Character Tag Count",
+        "tooltip": "In \"Trigger + Random Tags\" mode, how many of the character's remaining feature tags are drawn at random."
+      },
+      "character_keep_features": {
+        "name": "Keep Character Features",
+        "tooltip": "Keeps the character's hair and eye identity tags right after the trigger. Competing colours of the same attribute are collapsed to a single pick and gender words are never added."
+      },
+      "clothing_seed": {
+        "name": "Clothing Seed",
+        "tooltip": "Use -1 to follow the main seed, or a fixed number to lock the outfit on its own while the rest keeps rerolling."
+      },
+      "clothing_source": {
+        "name": "Clothing Source",
+        "tooltip": "Author gallery: use the bundled clothing gallery. Danbooru tag groups: pick one of top+bottom, uniform or traditional wear, then layer decoration, socks and shoes on top. Character tags: borrow the wearable tags of another character. Random source: pick one of the three at random each run.",
+        "values": {
+          "author": "Author Gallery",
+          "danbooru": "Danbooru Tag Groups",
+          "character_tags": "Character Tags",
+          "random": "Random Source"
+        }
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "text"
+      }
+    }
+  },
+  "AnimaMultiLoraLoader": {
+    "display_name": "Multi LoRA Loader (All Models · Anima 2B/2.9B Enhanced)",
+    "description": "Load multiple local LoRAs in order for any model (SD1.5 / SDXL / Pony / Illustrious / Flux / Qwen / Krea / MOSS / Wan / Anima...). Anima 2B/2.9B additionally get 28->40 block adaptation and Qwen3 text-encoder LoRA support; other models load natively without remapping. A console hint is printed when a LoRA does not match the base model.",
+    "inputs": {
+      "model": {
+        "name": "Model",
+        "tooltip": "Any base model (SD1.5/SDXL/Flux/Qwen/Anima...); enabled LoRAs are applied top to bottom."
+      },
+      "lora_list_json": {
+        "name": "LoRA List",
+        "tooltip": "Serialized LoRA configuration managed by the LoRA Manager popup."
+      },
+      "clip": {
+        "name": "CLIP (Optional TE)",
+        "tooltip": "Optional CLIP / text encoder of the same model family (SDXL CLIP, Anima Qwen3, ...) so LoRAs with text-encoder weights take full effect."
+      },
+      "mode_29b": {
+        "name": "2.9B Adaptation Mode",
+        "tooltip": "Only used when a 28-block Anima 2B LoRA is loaded on a 40-block Anima 2.9B model; every other model family loads natively and ignores this:",
+        "values": {
+          "auto_29b_propagate_50": "2.9B Recommended: 28 Inherited 100% + 12 Expansion 50%",
+          "auto_29b_inherited_28": "28 Inherited Blocks Only (12 Expansion = 0%)",
+          "auto_29b_propagate_100": "Full 40-Block 100% Propagation (Strong Style)",
+          "native_no_remap": "Disable Remapping (Native Only)"
+        }
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "MODEL"
+      },
+      "1": {
+        "name": "CLIP"
+      }
+    }
+  }
+}
