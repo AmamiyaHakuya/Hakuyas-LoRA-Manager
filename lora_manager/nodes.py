@@ -347,7 +347,7 @@ class AnimaMultiLoraLoader:
                     {
                         "default": "[]",
                         "multiline": True,
-                        "tooltip": "Managed by the Anima LoRA manager.",
+                        "tooltip": "Managed by Hakuya's LoRA Manager.",
                     },
                 ),
             },

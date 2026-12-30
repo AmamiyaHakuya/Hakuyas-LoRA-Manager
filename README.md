@@ -1,228 +1,107 @@
-<div align="center">
-
 # Hakuya's LoRA Manager
 
-**全模型通用的 ComfyUI LoRA 管理器**
+在 ComfyUI 里找 LoRA、下载 LoRA、整理本地 LoRA，再把多个 LoRA 叠到同一个节点上。
 
-发现、下载、整理并叠加各底模的 LoRA · 可视化挑选画师、角色、服装、姿势、背景与社区 Tag 库 · 自建我的Tag · 一键随机抽卡
-
-<p>
-  <img src="https://img.shields.io/badge/ComfyUI-Custom_Nodes-blueviolet?style=flat-square" alt="ComfyUI Custom Nodes">
-  <img src="https://img.shields.io/badge/dependencies-0-success?style=flat-square" alt="Zero dependencies">
-  <img src="https://img.shields.io/badge/i18n-ZH%20%7C%20EN-green?style=flat-square" alt="i18n">
-  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
-</p>
-
-<sub>Hakuya's LoRA Manager is a ComfyUI plugin for LoRAs across model families, with visual pickers for 42,197 artists, 8,000 characters, outfits, poses and backgrounds, three community tag libraries (6,759 entries), a personal My Tags library, and a random prompt draw node. The UI follows ComfyUI's language setting (Chinese / English).</sub>
-
-<img src="./img/artist.jpeg" alt="Anima 提示词选择器" width="100%">
-
-</div>
-
-## 亮点
-
-| 功能 | 说明 |
-| --- | --- |
-| 🎨 **一个弹窗挑全部提示词** | 画师 **42,197**、角色 **8,000**、服装 **430**、姿势 **297**、背景 **1,087**，顶部标签页切换，角标显示每类已选数量，选好的内容写进打开它的那个输入框 |
-| 📚 **社区 Tag 库 + 我的Tag** | 新增三个社区作者授权的 Tag 库共 **6,759** 条：千藤的衣柜 **125**、渡鸦的构图鉴 **6,570**、凉夏之夜的构图风格 **64**；还能在「我的Tag」里建自己的分类和条目，带封面，更新插件不丢失 |
-| 🎲 **随机抽卡** | 运行时从全量数据里随机抽画师、角色、服装、背景和姿势，固定种子可复现，结果带缩略图预览 |
-| 🧩 **LoRA 管理器** | 在 ComfyUI 内按底模搜索 Civitai 上的 LoRA，下载、收藏、排序后直接叠加到模型上 |
-| 🖼️ **Danbooru 随机图 + 标签** | 随机抽一张 Danbooru 静态图，同时输出按 Anima 写法整理好的标签 |
-| 🪶 **零依赖** | 不需要 `pip install` 任何第三方库，界面跟随 ComfyUI 的明暗主题与语言 |
+只要 ComfyUI 原生支持的底模都能用，包括 SD 1.5、SDXL、Pony、Illustrious、Flux、Qwen、Krea、MOSS、Wan 和 Anima。
 
 ## 安装
 
-**ComfyUI Manager（推荐）**：打开 Manager → Custom Nodes Manager，搜索 `Hakuya's LoRA Manager`，安装后重启 ComfyUI。
-
-**手动安装**：
-
-把本插件目录放到 `ComfyUI/custom_nodes/`。
-
-重启 ComfyUI 后，节点位于 `AnimaArt` 与 `Anima/Danbooru` 分类下。
-
-## 快速上手
-
-1. 添加 **Anima 提示词+** 节点，接入 CLIP，把 `正面条件` 接到采样器。
-2. 点击任意输入框右上角的 **选择**，在画师、角色、服装、姿势、背景和社区 Tag 库之间切换挑选，点 **确认应用到节点**，选中的 Tags 会写进这个框。
-3. 想每次出图都换点花样？点输入框标题栏的随机图标，勾选运行时要随机的分类，或者直接换成 **Anima 提示词随机抽卡器**。
-
-## 功能展示
-
-### 🎨 提示词选择器
-
-画师、角色、服装、姿势、背景、三个社区 Tag 库和我的Tag 共用一个弹窗：左侧是「全部 / 收藏夹 / 已选择」和筛选面板，分类、特征等选项直接列出、点一下就筛选，每组可以折叠，选项多时带搜索；社区 Tag 库按原作者的分类显示成可展开的分类树。右侧详情页显示大图和提示词（点击即可复制）。切换分类时已选内容会保留，下次打开时回到上次使用的分类。
-
-<table>
-  <tr>
-    <td width="50%"><img src="./img/character.jpeg" alt="角色选择器"></td>
-    <td width="50%"><img src="./img/clothing.jpeg" alt="服装选择器"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>角色：按性别、发色、瞳色、作品系列筛选，可只应用触发词，也可连同官方特征 Tags 一起应用</sub></td>
-    <td align="center"><sub>服装：按大品类与细分特征筛选，名称支持中英双语</sub></td>
-  </tr>
-</table>
-
-- **画师**：按作品数或字母排序，输出统一整理为 `@画师名`；每位画师有两张用 Anima 基础模型生成的样图，详情里可以切换。
-- **收藏与自定义**：收藏可以分组和加备注；服装、姿势、背景还能添加自己的条目。
-- **批量操作**：底部「清除已选」一键清空当前分类的已选内容，右上角「更多」菜单可以复制已选，分页栏可以输入页码直达。
-
-#### 社区 Tag 库
-
-「Anima 提示词」和「Anima 提示词+」的选择器里，另有三个社区作者授权收录的 Tag 库，各占一个标签页：
-
-| 标签页 | 作者 | 条目 | 内容 |
-| --- | --- | ---: | --- |
-| 千藤的衣柜 | 叫我千藤就好了 | 125 | 整套服装搭配，附风格说明 |
-| 渡鸦的构图鉴 | 渡鸦 | 6,570 | 服装、配饰、姿势、表情、背景、画风、角色等 Tag 词典，按原作者分类筛选 |
-| 凉夏之夜的构图风格 | 凉夏之夜 | 64 | 带镜头与权重的完整场景描述 |
-
-<img src="./img/library.jpeg" alt="渡鸦的构图鉴" width="100%">
-
-数据整理自 [quicktagcloud](https://novelai.quicktagcloud.com/)，由 `tools/import_codex_libraries.py` 生成。下划线已转成空格，括号已转义，原有的 `(tag:权重)` 保留。渡鸦构图鉴中的「秋季课堂」使用 NovelAI 专有语法，没有收录。
-
-#### 我的Tag
-
-同一个选择器的最后一个标签页是自己的 Tag 库。在左侧「调整筛选」里点「+」新建大分类，鼠标移到分类上可以新建子分类、新建条目、重命名或删除；条目在右侧面板里填写名称、Tag 内容（英文或中文逗号分隔，保存时统一整理成 `, `）并上传封面（支持点击、拖入或粘贴，自动压缩成 WebP）。内容保存在 `ComfyUI/user/anima_tools_my_tags/`（`my_tags.json` 和 `covers/` 封面），更新或重装插件都不会丢失，具体路径可以点工具栏的 ⓘ 查看。
-
-### 🧩 提示词节点
-
-<img src="./img/nodes.jpeg" alt="提示词节点" width="100%">
-
-- **Anima 提示词 / Anima 提示词+**：由若干输入框从上到下拼接，自动去掉多余的逗号和空格。每个框右上角的 **选择** 打开完整的选择器，选中的 Tags 写进这个框，手打的内容会保留；标题栏右侧依次是随机、清空、复制、选择和删除按钮：清空会清掉框里的文字和已选记录，复制把框里的文字复制到剪贴板。新建节点只有一个框，用底部「添加输入框」按需增加；拖动框左上角的手柄调整顺序，点标题重命名，框高随内容自动伸缩。每个框左侧都有自己的连接点，可以把其他节点的文本直接连到框上；连上后这个框改用连进来的文本，和原生输入框被连接时一样，断开后恢复原来的内容。提示词+ 直接用 CLIP 编码并输出条件。
-- **五个单类选择器**（画师 / 角色 / 服装 / 背景 / 姿势）：每个只管一类，输出顺序为 **上游文本 → 所选 Tags → 额外文本**，可以像上图一样串成一条链。
-- **随机**：提示词节点在输入框标题栏的随机图标里勾选分类，每次运行从这些分类各抽一项写进这个框；单类选择器在节点底部「随机」一行打开。
-
-### 🎲 提示词随机抽卡器
-
-<img src="./img/prompt_composer.jpeg" alt="提示词随机抽卡器" width="70%">
-
-- 输出顺序固定为 **画师 → 角色 → 服装 → 背景 → 姿势**，每类都可以单独关闭。
-- 角色有三种细节模式：只要触发词、触发词 + 全部特征 Tags、触发词 + 随机抽取的部分 Tags。发色、瞳色等身份特征可以固定跟在触发词后面，性别词始终不带，方便性转。
-- 服装可以来自内置图库、Danbooru 服装标签组（上装 + 下装 / 制服 / 传统服饰三选一，再配饰品、袜子、鞋子）或其他角色的服装 Tags，也可以每次随机挑一种来源。
-- 角色和服装可以单独设置种子：锁定一项，另一项继续抽。
-- 每次的结果和缩略图显示在节点上，并随工作流和图片元数据一起保存。
-
-### 🧩 LoRA 管理器
-
-<img src="./img/lora.jpeg" alt="LoRA 管理器" width="100%">
-
-**多 LoRA 加载器** 节点上点 **打开 Hakuya's LoRA Manager**：
-
-- **发现**：搜索 Civitai 上的 LoRA，可按底模、分类、标签筛选和排序。不选底模时搜索全部。
-- **本地 LoRA / 收藏夹 / 已应用 / 下载任务**：本地 LoRA 可按基础模型筛选；已应用的 LoRA 可以排序；下载在后台排队进行。
-- 节点面板上可以调整每个 LoRA 的强度、启用或移除，并能复制触发词。
-- 适用于 SD1.5、SDXL、Pony、Illustrious、Flux、Qwen、Krea、MOSS、Wan、Anima 等底模。Anima 2B/2.9B 额外支持层数适配。
-
-LoRA 只从 ComfyUI 已登记的 `loras` 目录加载，下载保存到第一个 `loras` 目录下的 `基础模型/分类/` 子文件夹。要用其他磁盘，请先在 `extra_model_paths.yaml` 里把它登记为 `loras` 路径。Civitai 密钥只保存在服务端，不会回传到浏览器，下载跳转也不带认证头。
-
-LoRA 管理器使用独立的接口路径、样式前缀和数据目录 `user/anima_tools_lora_manager/`。
-
-### 🖼️ Danbooru 随机图 + 标签
-
-**Anima Danbooru Random Image** 按 `query_tags` 从 Danbooru 随机抽一张静态图，输出图片和按 Anima 写法整理好的标签（下划线转空格、小写、去重、画师加 `@`）。标签按画师 / 角色 / 作品 / 通用分组输出，`prompt` 输出是拼好的整串，可以直接接 `CLIPTextEncode`。
-
-## 节点一览
-
-| 节点 | 中文名 | 用途 | 输出 |
-| --- | --- | --- | --- |
-| Anima Prompt | Anima 提示词 | 可增减的输入框，每个框都能打开选择器 | `text` |
-| Anima Prompt Plus | Anima 提示词+ | 同上，并直接用 CLIP 编码 | `positive`、`text` |
-| Anima Artist / Character / Clothing / Background / Pose Selector | Anima 画师 / 角色 / 服装 / 背景 / 姿势选择器 | 单类选择器，可串联 | `text` |
-| Anima Prompt Random Draw | Anima 提示词随机抽卡器 | 运行时随机组合提示词 | `text` |
-| Anima Multi LoRA Loader | 多 LoRA 加载器 (全模型通用 · Anima 2B/2.9B 增强) | LoRA 管理器 + 多 LoRA 叠加 | `MODEL` |
-| Anima Danbooru Random Image | — | 随机 Danbooru 图 + 分组标签 | `image`、`artist`、`character`、`copyright`、`general`、`prompt`、`meta` |
-
-<details>
-<summary><b>Anima 提示词 / 提示词+ 参数</b></summary>
-
-- `prompt_boxes`：输入框列表（JSON），由节点界面维护，每项包含文本 `text`、运行时随机的分类 `random` 和选择器已选内容。通过 API 调用时可以只传 `[{"text": "..."}]`。
-- `box_<id>`（可选输入）：每个框对应一个绑定在框上的文本输入，`id` 与 `prompt_boxes` 里该框的 `id` 一致；连接后用连入的文本代替该框的内容。
-- `separator`：拼接时使用的分隔符，默认 `, `。
-- 提示词+ 额外需要 `clip` 输入。
-
-</details>
-
-<details>
-<summary><b>单类选择器参数</b></summary>
-
-- `{分类}_tags`：由该分类的选择器填入，也可以手动修改。
-- `extra_text`：追加在所选 Tags 之后的文本。
-- `opt_prompt`（可选输入）：放在最前面的上游文本，用来串联多个选择器。
-
-</details>
-
-<details>
-<summary><b>提示词随机抽卡器参数</b></summary>
-
-- `seed`：`-1` 每次运行重新抽，固定值可复现。
-- `enable_artist` / `artist_count`：是否输出画师，以及画师数量。
-- `enable_character` / `character_detail`：`trigger` 只要触发词；`trigger_tags` 触发词 + 全部特征 Tags；`trigger_random_tags` 触发词 + 随机部分 Tags。
-- `character_tag_count`：`trigger_random_tags` 模式下抽取的 Tags 数量。
-- `character_keep_features`：把发色、瞳色等身份特征固定跟在触发词后（同类冲突颜色只留一个）。
-- `character_seed` / `clothing_seed`：`-1` 跟随主种子，固定值则单独锁定角色或服装。
-- `enable_clothing` / `clothing_source`：`author` 内置图库（默认）、`danbooru` 标签组搭配、`character_tags` 借用其他角色的服装 Tags、`random` 每次随机挑一种来源。
-- `enable_background` / `enable_pose`：是否输出背景与姿势。
-
-旧版工作流打开时会按名称迁移到新的选项顺序，缺失或越界的旧值还原为默认值；相同种子与选项抽出的结果和旧版一致。
-
-</details>
-
-<details>
-<summary><b>Danbooru 随机图参数</b></summary>
-
-- `query_tags`：默认 `rating:general`，空格或逗号分隔。匿名与免费账号最多 2 个标签，`rating:*` 与 `id:*` 不占名额，`random:1`、`order:*`、`-tag` 占名额。想同时抽多个分级就写 `rating:g,s,e`，它只算一个查询词。
-- `seed`：`-1` 每次运行重新抽；固定值按「作品 id 锚点 + 截止于锚点的 id 窗口」取图，站点之后的新上传不会改变结果，所以同一种子能稳定复现。
-- `size`：默认 `sample`，原图常常超过 5MB。图片按「档位 + md5」缓存在 `input/danbooru_cache`，只保留本节点写入的最新 500 个文件。
-- `tag_character` / `tag_copyright` / `tag_general` 默认开启；`tag_artist`（自动加 `@`）与 `tag_meta` 默认关闭。
-- `block_tags` / `use_default_blocklist`：默认屏蔽 `watermark`、`artist_name`、`commentary_request` 等描述上传而非画面的标签；每行或每个逗号一条，支持 `*` 与 `?` 通配符，不带通配符时整词匹配。
-- `login` / `api_key`：可选，留空时读取环境变量 `DANBOORU_LOGIN` / `DANBOORU_API_KEY`。不要把密钥写进工作流；API key 不会提高标签数量上限。
-- `max_attempts` / `timeout`：重试次数与单次超时，整次运行最多用 `timeout × max_attempts` 秒。
-- `id_ceiling`：固定种子的采样上限，默认 `12,500,000`，应略高于站点当前最大作品 id；修改后旧种子对应的图片会全部变化。
-- 只取 jpg / png / webp / gif 静态图，动图与视频会跳过。正常请求失败时会改用内置的 Cloudflare 地址重试，首次可能要多等一个 `timeout`。
-- 为了尊重站点的 `robots.txt`，一般情况下每次运行只发 1 次搜索 + 1 次图片请求（命中缓存时只有搜索）。
-
-</details>
-
-## 常见问题
-
-<details>
-<summary><b>旧工作流里的「Tag 选择器」节点变红了？</b></summary>
-
-3.3.5 起，旧的 10 个单类选择器（Artist / Character / Clothing / Background / Pose Tag Selector 及其 `+` 版本）合并成了 5 个新的单类选择器，请在工作流里换成对应的新节点。Anima 提示词、提示词+ 与随机抽卡器的旧工作流可以直接打开，提示词节点原来的七个分区会自动转成七个输入框，随机开关也会保留；通过 API 提交 `artist_tags` 等旧字段的调用需要改成 `prompt_boxes`。
-
-</details>
-
-<details>
-<summary><b>LoRA 管理器的数据存在哪里？</b></summary>
-
-数据目录是 `user/anima_tools_lora_manager/`。首次启动时会自动导入旧版保存的 Civitai 密钥与 LoRA 收藏。
-
-</details>
-
-<details>
-<summary><b>选择器里的图片加载很慢？</b></summary>
-
-预览图来自外部 CDN，第一次打开需要下载，之后会走浏览器缓存。
-
-</details>
-
-## 开发
+在 `ComfyUI/custom_nodes` 目录下执行：
 
 ```bash
-python -B -m unittest discover -s tests
-for f in tests/*.test.mjs; do node "$f" || exit 1; done
+git clone https://github.com/AmamiyaHakuya/Hakuyas-LoRA-Manager.git
 ```
 
-前端模块说明见 [FRONTEND_ARCHITECTURE.md](FRONTEND_ARCHITECTURE.md)。
+也可以下载 ZIP 解压到这个目录。装好后重启 ComfyUI，不需要额外安装依赖。
 
-## 鸣谢
+## 上手
 
-- [AnimaDex](https://github.com/zetaneko/AnimaDex)：角色数据库与多维筛选的数据结构和设计灵感。
-- [Anima Style Gallery](https://anima.mooshieblob.com/)（Mooshieblob）：42,000+ 画师名单与 Anima 样图。
-- [Danbooru](https://danbooru.donmai.us/wiki_pages/tag_group%3Aattire)：服装标签组 `tag group:attire`，用于随机抽卡器的 Danbooru 服装搭配。
-- **CircleStone Labs**：开源二次元大模型 **Anima 2B**。提示词节点按它的写法整理标签，LoRA 管理器也保留了 2B/2.9B 的层数适配。
+1. 在工作流里搜索并添加「多 LoRA 加载器」。
+2. 接上模型。LoRA 带文本编码器权重的话，把 CLIP 也接上。
+3. 点节点上的按钮打开管理器，挑好 LoRA 应用到节点。
+4. 回到节点上调强度，然后照常运行。
 
-## 开源协议
+## 管理器里有什么
 
-本项目以 MIT 协议开源。
+### 本地 LoRA
+
+ComfyUI 登记过的 `loras` 目录都会出现在这里，可以按名字、底模和文件夹查找。
+
+- 在左侧新建文件夹，输入 `SDXL/角色` 这样的路径可以一次建好几层。文件夹能改名，空文件夹能删除。
+- 把卡片拖到左侧文件夹就能归档。勾选或按住 Ctrl 点选多张，可以一起移动。
+- 把一个文件夹拖到另一个文件夹上，会连同里面的内容一起挪过去。
+- 在这里移动文件后，当前工作流节点里引用的路径会跟着更新。
+- 「一键匹配所有哈希值」会按文件哈希去 Civitai 补全信息和预览图，中途可以停下。也可以只匹配单个 LoRA。
+- 详情里能打开文件所在位置，或者删除这个 LoRA。
+
+扫描结果会存一份快照。重启 ComfyUI 后再打开，先显示上次的列表，再在后台刷新。
+
+### 发现
+
+直接在 Civitai 上搜 LoRA，可以限定底模、分类和标签，并按评分、下载量或发布时间排序。
+
+选好版本后点「下载并应用」，下载完成会自动加到节点上。保存位置默认按底模和 Civitai 分类归档，也可以自己指定文件夹。本地已经有的 LoRA 会被标出来。
+
+### 收藏夹
+
+本地 LoRA 和还没下载的在线 LoRA 都能收藏，并放进自建的收藏分类。
+
+### 已应用
+
+这里列出当前节点上的全部 LoRA，按从上到下的顺序生效。拖动或用方向键调整顺序，可以一键全部启用或停用。误删的条目能马上撤销，文件已经不在的条目会标成缺失。
+
+### 下载任务
+
+查看下载进度和剩余时间。进行中的任务可以取消，失败的任务会说明原因，并能直接重试。
+
+## 节点面板
+
+每个 LoRA 在节点上占一行，带开关、强度滑条和移除按钮。点 LoRA 名字复制触发词，双击滑条恢复到 1.00。
+
+运行时会跳过找不到文件的 LoRA。LoRA 和当前底模对不上时，控制台会给出提示。
+
+### Anima 2.9B 适配
+
+把 28 层的 Anima 2B LoRA 用在 40 层的 Anima 2.9B 上时，节点会把权重对到 2.9B 继承下来的层。其他底模不受这个选项影响。
+
+| 选项 | 效果 |
+| --- | --- |
+| `auto_29b_propagate_50` | 默认。继承层保持原强度，新增的 12 层按 50% 强度补上 |
+| `auto_29b_inherited_28` | 只作用于继承的 28 层 |
+| `auto_29b_propagate_100` | 新增层也用满强度，风格更重 |
+| `native_no_remap` | 不做适配 |
+
+## 配置
+
+配置文件在 `ComfyUI/user/anima_tools_lora_manager/config.json`。没有这个文件就新建一个，改完重启 ComfyUI。
+
+```json
+{
+  "civitai_api_key": "",
+  "allow_nsfw": false,
+  "save_metadata": true,
+  "save_preview": true
+}
+```
+
+`civitai_api_key` 用于需要登录才能下载的资源。`allow_nsfw` 控制是否显示受限内容。后两项决定下载时要不要顺带保存元数据和预览图。
+
+收藏和本地库快照也放在同一个目录，更新插件不会清掉。
+
+## 附带的提示词节点
+
+插件里还有一组按 Anima 写法整理标签的提示词工具，放在 `AnimaArt` 分类下。
+
+- **Anima 提示词** 和 **Anima 提示词+**：把提示词拆成几个输入框来写，每个框都能打开图库挑画师、角色、服装、姿势和背景，也能让其中某几类每次运行随机换。带 + 的版本会直接输出编码后的条件。
+- **单类选择器**：画师、角色、服装、背景、姿势各一个节点，可以前后串联。
+- **Anima 提示词随机抽卡器**：按种子随机组合一整段提示词，角色和服装可以分别锁定。
+- **Anima Danbooru Random Image**：按给定标签从 Danbooru 随机取一张图，并输出整理过的标签，位于 `Anima/Danbooru` 分类。
+
+图库里收录了千藤的衣柜、渡鸦的构图鉴和凉夏之夜的构图风格三套社区标签，也可以在「我的Tag」里存自己的常用标签。
+
+## 数据来源
+
+- 角色数据：[AnimaDex](https://github.com/zetaneko/AnimaDex)
+- 画师数据与样图：[Anima Style Gallery](https://anima.mooshieblob.com/)
+- 社区标签：叫我千藤就好了、渡鸦、凉夏之夜，整理自 [quicktagcloud](https://novelai.quicktagcloud.com/)
+- 服装标签组：[Danbooru](https://danbooru.donmai.us/wiki_pages/tag_group%3Aattire)

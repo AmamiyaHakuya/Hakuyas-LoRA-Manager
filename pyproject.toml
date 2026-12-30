@@ -1,10 +1,10 @@
 [project]
 name = "hakuya-lora-manager"
 version = "3.4.0"
-description = "ComfyUI LoRA manager for all models, with prompt pickers, tag libraries, and multi-LoRA loading"
+description = "Find, download, organize and stack LoRAs for any ComfyUI model in one node"
 readme = "README.md"
 license = { text = "MIT" }
-keywords = ["comfyui", "anime", "artist-style", "character-tags", "lora-loader", "prompt-generator"]
+keywords = ["comfyui", "lora", "lora-manager", "lora-loader", "civitai"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
