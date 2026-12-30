@@ -1,1 +1,1 @@
-"""Anima Tools LoRA manager."""
+"""Hakuya's LoRA Manager."""

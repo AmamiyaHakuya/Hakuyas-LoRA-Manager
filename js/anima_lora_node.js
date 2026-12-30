@@ -73,7 +73,9 @@ const DOWNLOAD_FOLDER_KEY = "alm-download-target-folder";
 const AUTO_DOWNLOAD_FOLDER = "__alm_auto_folder__";
 const NEW_FOLDER_OPTION = "__alm_new_folder__";
 const LORA_DRAG_MIME = "application/x-alm-lora-ids";
+const FOLDER_DRAG_MIME = "application/x-alm-lora-folder";
 let activeDraggedLoraIds = [];
+let activeDraggedFolder = "";
 // Common Civitai base models listed first; the full list is merged from Civitai's enums.
 const POPULAR_BASE_MODELS = [
     "Anima",
@@ -143,7 +145,10 @@ function injectFolderManagerStyles() {
         .alm-lora-folder-delete:hover { color: var(--alm-danger, #e66); border-color: var(--alm-danger-border, currentColor); }
         .alm-lora-folder-rename:focus-visible,
         .alm-lora-folder-delete:focus-visible { outline: 2px solid var(--alm-accent); outline-offset: 1px; }
-        .alm-lora-dragging [data-lora-drop] { outline: 1px dashed color-mix(in srgb, var(--alm-accent) 45%, transparent); outline-offset: -1px; }
+        .alm-lora-dragging [data-lora-drop],
+        .alm-lora-folder-dragging [data-lora-drop] { outline: 1px dashed color-mix(in srgb, var(--alm-accent) 45%, transparent); outline-offset: -1px; }
+        .alm-lora-folder-select[draggable="true"] { cursor: grab; }
+        .alm-lora-folder-dragging .alm-lora-folder-select.is-dragging { opacity: .55; }
         [data-lora-drop].is-drop-target {
             outline: 2px solid var(--alm-accent) !important; outline-offset: -2px;
             background: color-mix(in srgb, var(--alm-accent) 22%, transparent) !important;
@@ -260,7 +265,7 @@ const popup = {
 };
 
 app.registerExtension({
-    name: "AnimaTools.multiLoraLoader",
+    name: "HakuyaLoRAManager.multiLoraLoader",
     async setup() {
         injectStyles();
         injectFolderManagerStyles();
@@ -1071,7 +1076,7 @@ function renderLocalFolderSidebar() {
                 <b>${tree.count}</b>
             </button>
             ${renderLocalFolderTree(tree)}
-            ${!tree.count && !tree.children.length ? `<div class="alm-nav-note">${escapeHtml(t("Local folders appear after scanning your model files."))}</div>` : `<div class="alm-nav-note alm-lora-drop-hint">${escapeHtml(t("Drag LoRA cards onto a folder to move them."))}</div>`}
+            ${!tree.count && !tree.children.length ? `<div class="alm-nav-note">${escapeHtml(t("Local folders appear after scanning your model files."))}</div>` : `<div class="alm-nav-note alm-lora-drop-hint">${escapeHtml(t("Drag LoRA cards onto a folder to move them."))} ${escapeHtml(t("Drag a folder onto another folder to change where it belongs."))}</div>`}
         </div>
     `;
 }
@@ -1112,7 +1117,7 @@ function renderLocalFolderNode(node, depth) {
                 ${hasChildren ? `
                     <button class="alm-folder-toggle ${expanded ? "expanded" : ""}" data-lora-folder-toggle="${escapeAttr(node.path)}" aria-label="${escapeAttr(`${expanded ? "Collapse" : "Expand"} ${node.path}`)}" aria-expanded="${expanded ? "true" : "false"}"></button>
                 ` : `<span class="alm-folder-spacer" aria-hidden="true"></span>`}
-                <button class="alm-nav-btn alm-folder-select alm-lora-folder-select ${selected ? "active" : ""} ${inPath ? "is-ancestor" : ""}" data-lora-folder="${escapeAttr(node.path)}" data-lora-drop="${escapeAttr(node.path)}" title="${escapeAttr(node.path)}">
+                <button class="alm-nav-btn alm-folder-select alm-lora-folder-select ${selected ? "active" : ""} ${inPath ? "is-ancestor" : ""}" draggable="true" data-lora-folder="${escapeAttr(node.path)}" data-lora-folder-drag="${escapeAttr(node.path)}" data-lora-drop="${escapeAttr(node.path)}" title="${escapeAttr(node.path)}">
                     <span class="alm-lora-folder-label"><i class="alm-lora-folder-glyph" aria-hidden="true"></i>${escapeHtml(node.name)}</span>
                     <b>${node.count}</b>
                 </button>
@@ -1149,6 +1154,7 @@ function bindLocalFolderControls(root) {
     });
     const create = root?.querySelector('[data-action="create-lora-folder"]');
     if (create) create.onclick = () => void createLocalFolderInteractive(currentLocalParentFolder(), { select: true });
+    root?.querySelectorAll("[data-lora-folder-drag]").forEach((button) => bindLocalFolderDrag(button));
     root?.querySelectorAll("[data-lora-drop]").forEach((target) => bindLoraDropTarget(target));
 }
 
@@ -1173,15 +1179,68 @@ function isLoraDrag(event) {
     return Array.from(event.dataTransfer?.types || []).some((type) => String(type).toLowerCase() === LORA_DRAG_MIME);
 }
 
+function draggedFolderPath(event) {
+    if (activeDraggedFolder) return activeDraggedFolder;
+    return normalizeLocalFolderPath(event.dataTransfer?.getData(FOLDER_DRAG_MIME) || "");
+}
+
+function isFolderDrag(event) {
+    if (activeDraggedFolder) return true;
+    return Array.from(event.dataTransfer?.types || []).some((type) => String(type).toLowerCase() === FOLDER_DRAG_MIME);
+}
+
+function folderDropParent(target) {
+    const drop = target.dataset.loraDrop || "";
+    return drop === ROOT_LOCAL_FOLDER ? "" : normalizeLocalFolderPath(drop);
+}
+
+function canDropFolder(source, targetParent) {
+    if (!source) return false;
+    if (targetParent === source || targetParent.startsWith(`${source}/`)) return false;
+    const currentParent = source.includes("/") ? source.slice(0, source.lastIndexOf("/")) : "";
+    return targetParent !== currentParent;
+}
+
+function clearFolderDragState() {
+    activeDraggedFolder = "";
+    overlay?.classList.remove("alm-lora-folder-dragging");
+    overlay?.querySelectorAll(".is-dragging, .is-drop-target").forEach((item) => item.classList.remove("is-dragging", "is-drop-target"));
+}
+
+function bindLocalFolderDrag(button) {
+    button.ondragstart = (event) => {
+        const path = normalizeLocalFolderPath(button.dataset.loraFolderDrag || "");
+        if (!path) {
+            event.preventDefault();
+            return;
+        }
+        activeDraggedFolder = path;
+        activeDraggedLoraIds = [];
+        if (event.dataTransfer) {
+            try { event.dataTransfer.setData(FOLDER_DRAG_MIME, path); } catch (_) { /* fallback uses activeDraggedFolder */ }
+            try { event.dataTransfer.setData("text/plain", path); } catch (_) { /* ignore */ }
+            event.dataTransfer.effectAllowed = "move";
+        }
+        requestAnimationFrame(() => {
+            if (!activeDraggedFolder) return;
+            overlay?.classList.add("alm-lora-folder-dragging");
+            button.classList.add("is-dragging");
+        });
+    };
+    button.ondragend = () => clearFolderDragState();
+}
+
 function bindLoraDropTarget(target) {
     target.ondragenter = (event) => {
-        if (!isLoraDrag(event)) return;
+        if (!isLoraDrag(event) && !isFolderDrag(event)) return;
+        if (isFolderDrag(event) && !canDropFolder(draggedFolderPath(event), folderDropParent(target))) return;
         event.preventDefault();
         event.stopPropagation();
         target.classList.add("is-drop-target");
     };
     target.ondragover = (event) => {
-        if (!isLoraDrag(event)) return;
+        if (!isLoraDrag(event) && !isFolderDrag(event)) return;
+        if (isFolderDrag(event) && !canDropFolder(draggedFolderPath(event), folderDropParent(target))) return;
         event.preventDefault();
         event.stopPropagation();
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
@@ -1192,10 +1251,18 @@ function bindLoraDropTarget(target) {
         target.classList.remove("is-drop-target");
     };
     target.ondrop = (event) => {
-        if (!isLoraDrag(event)) return;
+        const folderDrag = isFolderDrag(event);
+        if (!folderDrag && !isLoraDrag(event)) return;
         event.preventDefault();
         event.stopPropagation();
         target.classList.remove("is-drop-target");
+        if (folderDrag) {
+            const source = draggedFolderPath(event);
+            const parent = folderDropParent(target);
+            clearFolderDragState();
+            if (source) void moveLocalFolderToParent(source, parent);
+            return;
+        }
         const ids = draggedLoraIds(event);
         activeDraggedLoraIds = [];
         overlay?.classList.remove("alm-lora-dragging");
@@ -1483,21 +1550,53 @@ async function renameLocalFolderInteractive(path) {
         const renamedTo = normalizeLocalFolderPath(data.new_path || folder);
         if (!data.unchanged) {
             const remapped = remapLoraEntriesAfterMove(data.results);
-            if (popup.selectedLocalFolder === folder) {
-                popup.selectedLocalFolder = renamedTo;
-            } else if (popup.selectedLocalFolder.startsWith(`${folder}/`)) {
-                popup.selectedLocalFolder = `${renamedTo}${popup.selectedLocalFolder.slice(folder.length)}`;
-            }
-            const nextExpanded = {};
-            Object.entries(popup.expandedLocalFolders || {}).forEach(([key, val]) => {
-                if (key === folder) nextExpanded[renamedTo] = val;
-                else if (key.startsWith(`${folder}/`)) nextExpanded[`${renamedTo}${key.slice(folder.length)}`] = val;
-                else nextExpanded[key] = val;
-            });
-            popup.expandedLocalFolders = nextExpanded;
-            expandLocalFolderAncestors(renamedTo);
+            applyLocalFolderPathChange(folder, renamedTo);
             await loadLibrary(true, false);
             let message = t("Folder renamed to: {path}", { path: renamedTo });
+            if (remapped) message += ` · ${t("{count} node entries updated", { count: remapped })}`;
+            showToast(message);
+        }
+        if (overlay?.classList.contains("show")) {
+            rerenderNavPreservingScroll();
+            if (popup.tab === "local" && !updateLocalFolderView({ preserveScroll: true })) renderPopup();
+        }
+    } catch (error) {
+        showToast(error.message);
+    }
+}
+
+function applyLocalFolderPathChange(oldPath, newPath) {
+    if (popup.selectedLocalFolder === oldPath) {
+        popup.selectedLocalFolder = newPath;
+    } else if (popup.selectedLocalFolder.startsWith(`${oldPath}/`)) {
+        popup.selectedLocalFolder = `${newPath}${popup.selectedLocalFolder.slice(oldPath.length)}`;
+    }
+    const nextExpanded = {};
+    Object.entries(popup.expandedLocalFolders || {}).forEach(([key, val]) => {
+        if (key === oldPath) nextExpanded[newPath] = val;
+        else if (key.startsWith(`${oldPath}/`)) nextExpanded[`${newPath}${key.slice(oldPath.length)}`] = val;
+        else nextExpanded[key] = val;
+    });
+    popup.expandedLocalFolders = nextExpanded;
+    expandLocalFolderAncestors(newPath);
+}
+
+async function moveLocalFolderToParent(path, targetParent) {
+    const folder = normalizeLocalFolderPath(path);
+    const parent = folderOptionToPath(targetParent);
+    if (!folder || folder === ROOT_LOCAL_FOLDER) return;
+    if (!canDropFolder(folder, parent)) {
+        showToast(t(parent === folder || parent.startsWith(`${folder}/`) ? "Cannot move a folder into itself" : "Already in this folder"));
+        return;
+    }
+    try {
+        const data = await apiPost("/folder/move", { path: folder, target_parent: parent });
+        const movedTo = normalizeLocalFolderPath(data.new_path || folder);
+        if (!data.unchanged) {
+            const remapped = remapLoraEntriesAfterMove(data.results);
+            applyLocalFolderPathChange(folder, movedTo);
+            await loadLibrary(true, false);
+            let message = t("Folder moved to: {path}", { path: movedTo });
             if (remapped) message += ` · ${t("{count} node entries updated", { count: remapped })}`;
             showToast(message);
         }
@@ -2973,7 +3072,7 @@ async function runLocalMetadataBatch(candidates, confirmMessage) {
             else localMetadataBatch.notFound += 1;
         } catch (error) {
             localMetadataBatch.failed += 1;
-            console.warn("[Anima Tools] LoRA metadata match failed:", asset.absolute_path, error);
+            console.warn("[Hakuya's LoRA Manager] LoRA metadata match failed:", asset.absolute_path, error);
         } finally {
             localMetadataBatch.completed += 1;
             updateLocalMetadataBatchStatus();

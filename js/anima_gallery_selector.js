@@ -36,7 +36,7 @@ async function fetchFavorites() {
         const response = await fetch("/anima-tools/favorites");
         if (response.ok) return (await response.json()) || {};
     } catch (error) {
-        console.error("[Anima Tools] Failed to load favorites", error);
+        console.error("[Hakuya's LoRA Manager] Failed to load favorites", error);
     }
     return {};
 }
@@ -74,7 +74,7 @@ export function createFavoriteStore(kind, section, favoriteKey) {
             if (!response.ok) throw new Error(await response.text());
             return true;
         } catch (error) {
-            console.error(`[Anima Tools] Failed to save ${kind} favorites`, error);
+            console.error(`[Hakuya's LoRA Manager] Failed to save ${kind} favorites`, error);
             return false;
         }
     }

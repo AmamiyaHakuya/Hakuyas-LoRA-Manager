@@ -301,7 +301,7 @@ function tagSelectorConfig(selector, widget) {
                     filters: { categories: (saved.categories || []).map(englishCategory), traits: saved.traits || [], path: saved.path || null },
                 };
             } catch (e) {
-                console.warn(`[Anima Tools] Failed to restore ${kind} filters`, e);
+                console.warn(`[Hakuya's LoRA Manager] Failed to restore ${kind} filters`, e);
                 return { collection: "all", filters: {} };
             }
         },

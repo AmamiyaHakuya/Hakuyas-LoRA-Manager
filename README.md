@@ -1,10 +1,10 @@
 <div align="center">
 
-# Anima-Tools
+# Hakuya's LoRA Manager
 
-**为 Anima 模型准备的 ComfyUI 提示词工具箱**
+**全模型通用的 ComfyUI LoRA 管理器**
 
-可视化挑选画师、角色、服装、姿势、背景与社区 Tag 库 · 自建我的Tag · 一键随机抽卡 · 发现、下载并加载 Anima LoRA
+发现、下载、整理并叠加各底模的 LoRA · 可视化挑选画师、角色、服装、姿势、背景与社区 Tag 库 · 自建我的Tag · 一键随机抽卡
 
 <p>
   <img src="https://img.shields.io/badge/ComfyUI-Custom_Nodes-blueviolet?style=flat-square" alt="ComfyUI Custom Nodes">
@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
 </p>
 
-<sub>A ComfyUI toolkit for the Anima model: visual pickers for 42,197 artists, 8,000 characters, outfits, poses and backgrounds, three community tag libraries (6,759 entries), a personal My Tags library, a random prompt draw node, and an Anima LoRA manager. The UI follows ComfyUI's language setting (Chinese / English).</sub>
+<sub>Hakuya's LoRA Manager is a ComfyUI plugin for LoRAs across model families, with visual pickers for 42,197 artists, 8,000 characters, outfits, poses and backgrounds, three community tag libraries (6,759 entries), a personal My Tags library, and a random prompt draw node. The UI follows ComfyUI's language setting (Chinese / English).</sub>
 
 <img src="./img/artist.jpeg" alt="Anima 提示词选择器" width="100%">
 
@@ -26,13 +26,13 @@
 | 🎨 **一个弹窗挑全部提示词** | 画师 **42,197**、角色 **8,000**、服装 **430**、姿势 **297**、背景 **1,087**，顶部标签页切换，角标显示每类已选数量，选好的内容写进打开它的那个输入框 |
 | 📚 **社区 Tag 库 + 我的Tag** | 新增三个社区作者授权的 Tag 库共 **6,759** 条：千藤的衣柜 **125**、渡鸦的构图鉴 **6,570**、凉夏之夜的构图风格 **64**；还能在「我的Tag」里建自己的分类和条目，带封面，更新插件不丢失 |
 | 🎲 **随机抽卡** | 运行时从全量数据里随机抽画师、角色、服装、背景和姿势，固定种子可复现，结果带缩略图预览 |
-| 🧩 **Anima LoRA 管理器** | 在 ComfyUI 内搜索 Civitai 上的 Anima LoRA，下载、收藏、排序后直接叠加到模型上 |
+| 🧩 **LoRA 管理器** | 在 ComfyUI 内按底模搜索 Civitai 上的 LoRA，下载、收藏、排序后直接叠加到模型上 |
 | 🖼️ **Danbooru 随机图 + 标签** | 随机抽一张 Danbooru 静态图，同时输出按 Anima 写法整理好的标签 |
 | 🪶 **零依赖** | 不需要 `pip install` 任何第三方库，界面跟随 ComfyUI 的明暗主题与语言 |
 
 ## 安装
 
-**ComfyUI Manager（推荐）**：打开 Manager → Custom Nodes Manager，搜索 `Anima Tools`，安装后重启 ComfyUI。
+**ComfyUI Manager（推荐）**：打开 Manager → Custom Nodes Manager，搜索 `Hakuya's LoRA Manager`，安装后重启 ComfyUI。
 
 **手动安装**：
 
@@ -103,15 +103,16 @@
 - 角色和服装可以单独设置种子：锁定一项，另一项继续抽。
 - 每次的结果和缩略图显示在节点上，并随工作流和图片元数据一起保存。
 
-### 🧩 Anima LoRA 管理器
+### 🧩 LoRA 管理器
 
 <img src="./img/lora.jpeg" alt="LoRA 管理器" width="100%">
 
-**Anima 多 LoRA 加载器** 节点上点 **打开 LoRA 管理器**：
+**多 LoRA 加载器** 节点上点 **打开 Hakuya's LoRA Manager**：
 
-- **发现**：只搜索 Civitai 上基础模型为 Anima 的 LoRA，支持分类、标签筛选和排序。
+- **发现**：搜索 Civitai 上的 LoRA，可按底模、分类、标签筛选和排序。不选底模时搜索全部。
 - **本地 LoRA / 收藏夹 / 已应用 / 下载任务**：本地 LoRA 可按基础模型筛选；已应用的 LoRA 可以排序；下载在后台排队进行。
 - 节点面板上可以调整每个 LoRA 的强度、启用或移除，并能复制触发词。
+- 适用于 SD1.5、SDXL、Pony、Illustrious、Flux、Qwen、Krea、MOSS、Wan、Anima 等底模。Anima 2B/2.9B 额外支持层数适配。
 
 LoRA 只从 ComfyUI 已登记的 `loras` 目录加载，下载保存到第一个 `loras` 目录下的 `基础模型/分类/` 子文件夹。要用其他磁盘，请先在 `extra_model_paths.yaml` 里把它登记为 `loras` 路径。Civitai 密钥只保存在服务端，不会回传到浏览器，下载跳转也不带认证头。
 
@@ -129,7 +130,7 @@ LoRA 管理器使用独立的接口路径、样式前缀和数据目录 `user/an
 | Anima Prompt Plus | Anima 提示词+ | 同上，并直接用 CLIP 编码 | `positive`、`text` |
 | Anima Artist / Character / Clothing / Background / Pose Selector | Anima 画师 / 角色 / 服装 / 背景 / 姿势选择器 | 单类选择器，可串联 | `text` |
 | Anima Prompt Random Draw | Anima 提示词随机抽卡器 | 运行时随机组合提示词 | `text` |
-| Anima Multi LoRA Loader | Anima 多 LoRA 加载器 | LoRA 管理器 + 多 LoRA 叠加 | `MODEL` |
+| Anima Multi LoRA Loader | 多 LoRA 加载器 (全模型通用 · Anima 2B/2.9B 增强) | LoRA 管理器 + 多 LoRA 叠加 | `MODEL` |
 | Anima Danbooru Random Image | — | 随机 Danbooru 图 + 分组标签 | `image`、`artist`、`character`、`copyright`、`general`、`prompt`、`meta` |
 
 <details>
@@ -220,7 +221,7 @@ for f in tests/*.test.mjs; do node "$f" || exit 1; done
 - [AnimaDex](https://github.com/zetaneko/AnimaDex)：角色数据库与多维筛选的数据结构和设计灵感。
 - [Anima Style Gallery](https://anima.mooshieblob.com/)（Mooshieblob）：42,000+ 画师名单与 Anima 样图。
 - [Danbooru](https://danbooru.donmai.us/wiki_pages/tag_group%3Aattire)：服装标签组 `tag group:attire`，用于随机抽卡器的 Danbooru 服装搭配。
-- **CircleStone Labs**：开源二次元大模型 **Anima 2B**，这个工具箱正是为它而做。
+- **CircleStone Labs**：开源二次元大模型 **Anima 2B**。提示词节点按它的写法整理标签，LoRA 管理器也保留了 2B/2.9B 的层数适配。
 
 ## 开源协议
 

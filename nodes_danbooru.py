@@ -83,7 +83,7 @@ DANBOORU_POSTS_URL = DANBOORU_BASE + "/posts.json"
 
 # The site asks clients to identify themselves and not to impersonate a browser,
 # so the project shows up by name and the version lives in the pack manifest.
-USER_AGENT = "Anima-Tools-Danbooru/1.0"
+USER_AGENT = "Hakuya-LoRA-Manager-Danbooru/1.0"
 
 # Danbooru splits a post's tags into these groups; they are also the outputs.
 TAG_GROUPS = ("artist", "character", "copyright", "general", "meta")

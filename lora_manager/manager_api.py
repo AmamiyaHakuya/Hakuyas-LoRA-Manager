@@ -1,4 +1,4 @@
-"""Backend API for the Anima Tools LoRA manager."""
+"""Backend API for Hakuya's LoRA Manager."""
 
 from __future__ import annotations
 
@@ -207,7 +207,7 @@ def load_config() -> dict[str, Any]:
                 config.update(data)
             config = _normalize_config(config)
         except Exception as exc:
-            print(f"[Anima Tools] Failed to read config: {exc}")
+            print(f"[Hakuya's LoRA Manager] Failed to read config: {exc}")
             config = _normalize_config(_default_config())
     else:
         config = _normalize_config({**config, **_legacy_anima_config()})
@@ -487,7 +487,7 @@ def _load_favorites_unlocked() -> dict[str, Any]:
             with open(path, "r", encoding="utf-8") as handle:
                 return _normalize_favorite_store(json.load(handle))
         except Exception as exc:
-            print(f"[Anima Tools] Failed to read favorites: {exc}")
+            print(f"[Hakuya's LoRA Manager] Failed to read favorites: {exc}")
             return _empty_favorite_store()
     store = _empty_favorite_store()
     try:
@@ -502,7 +502,7 @@ def _load_favorites_unlocked() -> dict[str, Any]:
                 continue
         store["items"] = migrated + _legacy_anima_favorites()
     except Exception as exc:
-        print(f"[Anima Tools] Failed to migrate legacy favorites: {exc}")
+        print(f"[Hakuya's LoRA Manager] Failed to migrate legacy favorites: {exc}")
     _write_favorites_unlocked(store)
     return store
 
@@ -565,13 +565,13 @@ def _read_json_url(url: str, api_key: str | None = None, timeout: int = 30, quie
         status, reason, body = _fetch(url, _request_headers(api_key), timeout)
     except Exception as exc:
         if not quiet:
-            print(f"[Anima Tools] Request failed for {url}: {exc}")
+            print(f"[Hakuya's LoRA Manager] Request failed for {url}: {exc}")
         return {"error": str(exc)}
     raw = body.decode("utf-8", errors="replace")
     if status >= 400:
         snippet = raw[:500]
         if not quiet:
-            print(f"[Anima Tools] HTTP {status} for {url}: {snippet or reason}")
+            print(f"[Hakuya's LoRA Manager] HTTP {status} for {url}: {snippet or reason}")
         return {
             "error": _http_error_message(snippet, f"HTTP {status}: {reason}"),
             "status": status,
@@ -583,7 +583,7 @@ def _read_json_url(url: str, api_key: str | None = None, timeout: int = 30, quie
     try:
         return json.loads(raw)
     except json.JSONDecodeError as exc:
-        print(f"[Anima Tools] Invalid JSON for {url}: {exc}")
+        print(f"[Hakuya's LoRA Manager] Invalid JSON for {url}: {exc}")
         return {"error": "Invalid JSON response from Civitai"}
 
 
@@ -1670,7 +1670,7 @@ def _download_worker(
                 preview_path = _companion_preview_path(final_path, preview_url)
                 _download_binary(preview_url, preview_path, api_key=None, timeout=30)
             except Exception as exc:
-                print(f"[Anima Tools] Preview download failed: {exc}")
+                print(f"[Hakuya's LoRA Manager] Preview download failed: {exc}")
 
         store.update(
             task_id,
@@ -1804,7 +1804,7 @@ def _refresh_library_snapshot() -> None:
             except OSError:
                 pass
     except Exception as exc:
-        print(f"[Anima Tools] Library refresh failed: {exc}")
+        print(f"[Hakuya's LoRA Manager] Library refresh failed: {exc}")
         _LIBRARY_STALE = False
     finally:
         with _LIBRARY_REFRESH_LOCK:
@@ -2045,7 +2045,7 @@ def _move_asset_bundle(
                     os.makedirs(os.path.dirname(src), exist_ok=True)
                     shutil.move(dst, src)
                 except Exception as rollback_exc:
-                    print(f"[Anima Tools] Failed to roll back move {dst}: {rollback_exc}")
+                    print(f"[Hakuya's LoRA Manager] Failed to roll back move {dst}: {rollback_exc}")
         raise
 
 
@@ -2078,7 +2078,7 @@ def _delete_companions(asset_path: str, root_kind: str) -> None:
             try:
                 os.remove(path)
             except Exception as exc:
-                print(f"[Anima Tools] Failed to delete companion {path}: {exc}")
+                print(f"[Hakuya's LoRA Manager] Failed to delete companion {path}: {exc}")
 
 
 def _hash_file(path: str) -> str:
@@ -2995,22 +2995,35 @@ def _create_library_folder(parent: Any, name: Any, storage_root_id: Any = "") ->
     return {"path": folder, "absolute_path": abs_path, "storage_root_id": _storage_root_id(root), "existed": existed}
 
 
-def _rename_library_folder(path: Any, new_name: Any, storage_root_id: Any = "") -> dict[str, Any]:
-    old_folder = _safe_folder_path(path)
-    if not old_folder:
-        raise ValueError("The library root cannot be renamed")
-    raw_name = str(new_name or "").strip()
-    if not raw_name or "/" in raw_name or "\\" in raw_name:
-        raise ValueError("Please enter a valid folder name without slashes")
-    clean_name = _safe_segment(raw_name, "")
-    if not clean_name or clean_name in {".", ".."}:
-        raise ValueError("Please enter a valid folder name")
-    parent = old_folder.rsplit("/", 1)[0] if "/" in old_folder else ""
-    new_folder = _safe_folder_path(f"{parent}/{clean_name}" if parent else clean_name)
+def _folder_parent(path: str) -> str:
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def _library_folder_deepest(folder: str, roots: list[str]) -> int:
+    deepest = folder.count("/")
+    for root in roots:
+        src_path = _safe_join(root, *folder.split("/"))
+        if not os.path.isdir(src_path):
+            continue
+        for dirpath, dirnames, _ in os.walk(src_path):
+            dirnames[:] = [name for name in dirnames if not name.startswith(".") and name != "__pycache__"]
+            rel = os.path.relpath(dirpath, root).replace("\\", "/")
+            if rel not in {".", ""}:
+                deepest = max(deepest, rel.count("/"))
+    return deepest
+
+
+def _relocate_library_folder(old_folder: str, new_folder: str, storage_root_id: Any = "") -> dict[str, Any]:
     if new_folder == old_folder:
         return {"old_path": old_folder, "new_path": new_folder, "renamed": [], "results": [], "unchanged": True}
+    if new_folder.startswith(f"{old_folder}/"):
+        raise ValueError("Cannot move a folder into itself")
 
     roots = [_storage_root_for_asset("loras", storage_root_id)] if storage_root_id else _roots_for_kind("loras")
+    extra_depth = _library_folder_deepest(old_folder, roots) - old_folder.count("/")
+    if new_folder.count("/") + extra_depth >= FOLDER_MAX_DEPTH:
+        raise ValueError(f"Folder nesting is limited to {FOLDER_MAX_DEPTH} levels")
+
     pairs: list[tuple[str, str, str]] = []
     for root in roots:
         src_path = _safe_join(root, *old_folder.split("/"))
@@ -3026,7 +3039,6 @@ def _rename_library_folder(path: Any, new_name: Any, storage_root_id: Any = "") 
 
     renamed: list[str] = []
     results: list[dict[str, Any]] = []
-    new_parts = new_folder.split("/")
     for root, src_path, dst_path in pairs:
         root_id = _storage_root_id(root)
         moved_files: list[tuple[str, str]] = []
@@ -3038,6 +3050,9 @@ def _rename_library_folder(path: Any, new_name: Any, storage_root_id: Any = "") 
                 old_rel = os.path.relpath(abs_src, root).replace("\\", "/")
                 sub_rel = os.path.relpath(abs_src, src_path).replace("\\", "/")
                 moved_files.append((old_rel, sub_rel))
+        parent = os.path.dirname(dst_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         same_case_path = os.path.normcase(os.path.abspath(src_path)) == os.path.normcase(os.path.abspath(dst_path))
         if same_case_path:
             tmp_path = os.path.join(os.path.dirname(src_path), f".__alm_rename_{uuid.uuid4().hex}")
@@ -3070,6 +3085,35 @@ def _rename_library_folder(path: Any, new_name: Any, storage_root_id: Any = "") 
             })
     _invalidate_library()
     return {"old_path": old_folder, "new_path": new_folder, "renamed": renamed, "results": results, "unchanged": False}
+
+
+def _rename_library_folder(path: Any, new_name: Any, storage_root_id: Any = "") -> dict[str, Any]:
+    old_folder = _safe_folder_path(path)
+    if not old_folder:
+        raise ValueError("The library root cannot be renamed")
+    raw_name = str(new_name or "").strip()
+    if not raw_name or "/" in raw_name or "\\" in raw_name:
+        raise ValueError("Please enter a valid folder name without slashes")
+    clean_name = _safe_segment(raw_name, "")
+    if not clean_name or clean_name in {".", ".."}:
+        raise ValueError("Please enter a valid folder name")
+    parent = _folder_parent(old_folder)
+    new_folder = _safe_folder_path(f"{parent}/{clean_name}" if parent else clean_name)
+    return _relocate_library_folder(old_folder, new_folder, storage_root_id)
+
+
+def _move_library_folder(path: Any, target_parent: Any, storage_root_id: Any = "") -> dict[str, Any]:
+    old_folder = _safe_folder_path(path)
+    if not old_folder:
+        raise ValueError("The library root cannot be moved")
+    parent = _safe_folder_path(target_parent)
+    if parent == old_folder or parent.startswith(f"{old_folder}/"):
+        raise ValueError("Cannot move a folder into itself")
+    if parent == _folder_parent(old_folder):
+        return {"old_path": old_folder, "new_path": old_folder, "renamed": [], "results": [], "unchanged": True}
+    name = old_folder.rsplit("/", 1)[-1]
+    new_folder = _safe_folder_path(f"{parent}/{name}" if parent else name)
+    return _relocate_library_folder(old_folder, new_folder, storage_root_id)
 
 
 def _delete_empty_library_folder(path: Any, storage_root_id: Any = "") -> dict[str, Any]:
@@ -3163,6 +3207,26 @@ async def rename_folder_api(request: web.Request) -> web.Response:
             _rename_library_folder,
             body.get("path"),
             body.get("new_name"),
+            body.get("storage_root_id"),
+        )
+        return web.json_response({"success": True, **result})
+    except FileExistsError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=409)
+    except ValueError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=400)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+
+
+async def move_folder_api(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("Folder payload must be an object")
+        result = await asyncio.to_thread(
+            _move_library_folder,
+            body.get("path"),
+            body.get("target_parent"),
             body.get("storage_root_id"),
         )
         return web.json_response({"success": True, **result})

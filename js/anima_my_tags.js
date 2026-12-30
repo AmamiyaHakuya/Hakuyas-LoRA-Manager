@@ -23,7 +23,7 @@ fetch(API)
         };
     })
     .catch(error => {
-        console.error("[Anima Tools] Failed to load My Tags", error);
+        console.error("[Hakuya's LoRA Manager] Failed to load My Tags", error);
         library = { path: "", categories: [], items: [], error: String(error.message || error) };
     });
 
@@ -40,9 +40,9 @@ async function commit(mutate) {
             body: JSON.stringify({ categories: library.categories, items: library.items }),
         });
         if (response.ok) return true;
-        console.error("[Anima Tools] Failed to save My Tags", await response.text());
+        console.error("[Hakuya's LoRA Manager] Failed to save My Tags", await response.text());
     } catch (error) {
-        console.error("[Anima Tools] Failed to save My Tags", error);
+        console.error("[Hakuya's LoRA Manager] Failed to save My Tags", error);
     }
     const restored = JSON.parse(snapshot);
     library.categories = restored.categories;
@@ -206,7 +206,7 @@ function entryEditor(container, { item, preset }, tools) {
         try {
             pendingCover = await encodeCover(file);
         } catch (error) {
-            console.error("[Anima Tools] Failed to read cover image", error);
+            console.error("[Hakuya's LoRA Manager] Failed to read cover image", error);
             tools.toast(t("This image could not be read."), "error");
             return;
         }
@@ -258,7 +258,7 @@ function entryEditor(container, { item, preset }, tools) {
         try {
             if (coverChanged) cover = pendingCover ? await uploadCover(pendingCover) : "";
         } catch (error) {
-            console.error("[Anima Tools] Failed to upload cover", error);
+            console.error("[Hakuya's LoRA Manager] Failed to upload cover", error);
             tools.toast(t("Failed to save My Tags"), "error");
             buttons.forEach(button => button.disabled = false);
             return;
@@ -344,7 +344,7 @@ function myTagsConfig() {
                 const saved = JSON.parse(localStorage.getItem(filterStorageKey) || "{}");
                 return { collection: saved.collection || "all", filters: { path: saved.path || null } };
             } catch (e) {
-                console.warn("[Anima Tools] Failed to restore My Tags filters", e);
+                console.warn("[Hakuya's LoRA Manager] Failed to restore My Tags filters", e);
                 return { collection: "all", filters: {} };
             }
         },

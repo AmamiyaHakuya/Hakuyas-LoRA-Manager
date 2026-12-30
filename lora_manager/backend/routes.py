@@ -31,6 +31,7 @@ ROUTE_SPECS = (
     ("post", "/asset/move-batch", "move_assets_to_folder_api"),
     ("post", "/folder/create", "create_folder_api"),
     ("post", "/folder/rename", "rename_folder_api"),
+    ("post", "/folder/move", "move_folder_api"),
     ("post", "/folder/delete", "delete_folder_api"),
 )
 

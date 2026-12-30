@@ -500,7 +500,7 @@ export function getLanguage() {
     ).toLowerCase();
     if (raw.includes("zh") || raw === "cn" || raw.includes("chinese")) return "zh";
   } catch (e) {
-    console.warn("[Anima Tools] Early language check failed, fallback to en", e);
+    console.warn("[Hakuya's LoRA Manager] Early language check failed, fallback to en", e);
   }
   return "en";
 }

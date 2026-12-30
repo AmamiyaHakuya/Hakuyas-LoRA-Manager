@@ -1,4 +1,4 @@
-# Anima Tools Frontend Architecture
+# Hakuya's LoRA Manager Frontend Architecture
 
 ## Selector popups
 

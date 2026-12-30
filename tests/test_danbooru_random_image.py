@@ -937,7 +937,7 @@ class DanbooruNamespaceTests(unittest.TestCase):
     def test_the_user_agent_names_the_project_as_the_site_asks(self):
         headers = self.ns["build_headers"]()
 
-        self.assertIn("Anima-Tools", headers["User-Agent"])
+        self.assertIn("Hakuya-LoRA-Manager", headers["User-Agent"])
         self.assertIn("User-Agent", headers)
 
     def test_a_half_filled_credential_pair_is_ignored(self):

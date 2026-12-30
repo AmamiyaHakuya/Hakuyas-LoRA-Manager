@@ -99,6 +99,28 @@ class FolderFeatureTests(unittest.TestCase):
         self.assertIn("空分类", {item["path"] for item in snap["folders"]})
         self.assertEqual(len(snap["storage_roots"]), 2)
 
+    def test_move_folder_changes_parent_and_keeps_contents(self):
+        api._create_library_folder("", "整理")
+        data = api._move_library_folder("Anima Lora/风格", "整理")
+        self.assertEqual(data["new_path"], "整理/风格")
+        moved = os.path.join(self.root, "整理", "风格", "style_a.safetensors")
+        self.assertTrue(os.path.isfile(moved))
+        self.assertTrue(os.path.isfile(os.path.splitext(moved)[0] + ".png"))
+        self.assertFalse(os.path.exists(self.lora))
+        with self.assertRaises(ValueError):
+            api._move_library_folder("整理", "整理/风格")
+        same = api._move_library_folder("整理/风格", "整理")
+        self.assertTrue(same["unchanged"])
+
+    def test_move_folder_api_handler(self):
+        api._create_library_folder("", "整理")
+        resp = asyncio.run(api.move_folder_api(base._JsonRequest({
+            "path": "Anima Lora/风格",
+            "target_parent": "整理",
+        })))
+        self.assertEqual(resp.status, 200, resp.body)
+        self.assertEqual(resp.body["new_path"], "整理/风格")
+
     def test_move_api_handler(self):
         resp = asyncio.run(api.move_assets_to_folder_api(base._JsonRequest({
             "items": [{"relative_path": "Anima Lora/风格/style_a.safetensors"}],

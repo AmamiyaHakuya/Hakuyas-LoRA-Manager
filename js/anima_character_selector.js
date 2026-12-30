@@ -24,7 +24,7 @@ async function ensureCharacterOfficialData() {
                 return null;
             })
             .catch(err => {
-                console.warn("[Anima Tools] Failed to load local official character tags", err);
+                console.warn("[Hakuya's LoRA Manager] Failed to load local official character tags", err);
                 return null;
             });
     }
@@ -142,7 +142,7 @@ async function fetchOfficialCharacterData(item) {
             return null;
         })
         .catch(err => {
-            console.warn("[Anima Tools] Failed to load official character tags", item.name, err);
+            console.warn("[Hakuya's LoRA Manager] Failed to load official character tags", item.name, err);
             return null;
         })
         .finally(() => {

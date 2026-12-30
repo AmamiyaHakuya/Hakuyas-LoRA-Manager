@@ -1,4 +1,4 @@
-"""Multi LoRA loader node and API registration for the Anima Tools LoRA manager."""
+"""Multi LoRA loader node and API registration for Hakuya's LoRA Manager."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 try:
     from . import manager_api  # noqa: F401 - importing registers HTTP routes
 except Exception as exc:
-    print(f"[Anima Tools] Failed to register API routes: {exc}")
+    print(f"[Hakuya's LoRA Manager] Failed to register API routes: {exc}")
 
 
 def _normalize_lora_entry(value: Any) -> dict[str, Any] | None:
@@ -235,7 +235,7 @@ def _normalize_qwen_te_keys(
         out[k] = val
     if te_count and not has_clip:
         print(
-            f"[Anima Tools] Note: LoRA '{lora_name}' contains {te_count} Text-Encoder keys; "
+            f"[Hakuya's LoRA Manager] Note: LoRA '{lora_name}' contains {te_count} Text-Encoder keys; "
             f"connect CLIP to AnimaMultiLoraLoader to apply its TE weights too."
         )
     return out, te_count
@@ -282,7 +282,7 @@ def _prepare_lora_for_anima_29b(
         return lora_data, None, 0.0
 
     if any(idx >= _ANIMA_BASE_BLOCK_COUNT for idx in indices):
-        print(f"[Anima Tools] Loaded native 40-block Anima 2.9B LoRA '{lora_name}' directly.")
+        print(f"[Hakuya's LoRA Manager] Loaded native 40-block Anima 2.9B LoRA '{lora_name}' directly.")
         return lora_data, None, 0.0
 
     inserted_scale = 0.0
@@ -318,7 +318,7 @@ def _prepare_lora_for_anima_29b(
             else " (28 inherited blocks only)"
         )
         print(
-            f"[Anima Tools] Auto-adapted 28-block LoRA '{lora_name}' ({changed} keys{prop_msg}) onto 40-block Anima 2.9B."
+            f"[Hakuya's LoRA Manager] Auto-adapted 28-block LoRA '{lora_name}' ({changed} keys{prop_msg}) onto 40-block Anima 2.9B."
         )
     return remapped, (propagated or None), inserted_scale
 
@@ -414,7 +414,7 @@ class AnimaMultiLoraLoader:
             return
         if not patches:
             print(
-                f"[Anima Tools] WARNING: LoRA '{lora_name}' has no weights matching the current model "
+                f"[Hakuya's LoRA Manager] WARNING: LoRA '{lora_name}' has no weights matching the current model "
                 f"(it was probably trained for a different base model){' - only its text-encoder part can apply' if has_clip_keys else ''}."
             )
 
@@ -443,7 +443,7 @@ class AnimaMultiLoraLoader:
                 continue
             lora_path = _resolve_lora_path(entry["name"], entry.get("storage_root_id", ""))
             if not lora_path:
-                print(f"[Anima Tools] LoRA not found, skipped: {entry['name']}")
+                print(f"[Hakuya's LoRA Manager] LoRA not found, skipped: {entry['name']}")
                 continue
             try:
                 if supports_return_meta:
@@ -476,7 +476,7 @@ class AnimaMultiLoraLoader:
                 )
                 if patched_clip is not None:
                     current_clip = patched_clip
-                    print(f"[Anima Tools] Applied {te_count} text-encoder LoRA keys from '{entry['name']}'.")
+                    print(f"[Hakuya's LoRA Manager] Applied {te_count} text-encoder LoRA keys from '{entry['name']}'.")
 
                 if inserted_sd and inserted_scale > 0.0:
                     current_model, _ = comfy.sd.load_lora_for_models(
@@ -488,5 +488,5 @@ class AnimaMultiLoraLoader:
                         **extra_kw,
                     )
             except Exception as exc:
-                print(f"[Anima Tools] Failed to load LoRA {entry['name']}: {exc}")
+                print(f"[Hakuya's LoRA Manager] Failed to load LoRA {entry['name']}: {exc}")
         return (current_model, current_clip)

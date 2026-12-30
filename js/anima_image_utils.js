@@ -1,5 +1,5 @@
 /**
- * Anima Tools - 共享图片加载优化工具
+ * Hakuya's LoRA Manager - shared image loading helpers
  * 提供内存级 URL 缓存，在三个选择器中共用
  */
 

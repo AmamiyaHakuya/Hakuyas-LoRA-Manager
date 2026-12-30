@@ -1,1 +1,1 @@
-"""Internal backend modules for the Anima Tools LoRA manager."""
+"""Internal backend modules for Hakuya's LoRA Manager."""

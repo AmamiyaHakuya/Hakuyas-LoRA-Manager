@@ -32,7 +32,7 @@ def fetch_page(page: int) -> dict:
     req = urllib.request.Request(
         f"{SEARCH_API}?sort=count&page={page}",
         headers={
-            "User-Agent": "ComfyUI-Anima-Tools/official-tags-generator",
+            "User-Agent": "Hakuya-LoRA-Manager/official-tags-generator",
             "Accept": "application/json",
         },
     )

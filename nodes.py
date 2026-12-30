@@ -319,7 +319,7 @@ class AnimaPromptComposer:
             start = content.index("[")
             data, _ = json.JSONDecoder().raw_decode(content[start:])
         except Exception as e:
-            print(f"[Anima Tools] Failed to load prompt composer data {filename}: {e}")
+            print(f"[Hakuya's LoRA Manager] Failed to load prompt composer data {filename}: {e}")
             return []
         if not isinstance(data, list):
             return []
@@ -339,7 +339,7 @@ class AnimaPromptComposer:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
         except Exception as e:
-            print(f"[Anima Tools] Failed to load prompt composer data {filename}: {e}")
+            print(f"[Hakuya's LoRA Manager] Failed to load prompt composer data {filename}: {e}")
             data = {}
         if not isinstance(data, dict):
             data = {}
@@ -883,7 +883,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "AnimaPromptPlus": "Anima Prompt",
     "AnimaPromptPlusClipEncode": "Anima Prompt Plus",
     "AnimaPromptComposer": "Anima Prompt Random Draw",
-    "AnimaMultiLoraLoader": "Multi LoRA Loader (All Models / Anima)"
+    "AnimaMultiLoraLoader": "Multi LoRA Loader (All Models)"
 }
 
 # ----------------- 后端持久化 API 路由 -----------------
@@ -1104,7 +1104,7 @@ def _install_anima_prompt_composer_queue_resolver():
                     json_data.get("client_id"),
                 )
         except Exception as e:
-            print(f"[Anima Tools] Failed to resolve random prompt metadata before queue: {e}")
+            print(f"[Hakuya's LoRA Manager] Failed to resolve random prompt metadata before queue: {e}")
         return json_data
 
     PromptServer.instance.add_on_prompt_handler(resolve_anima_prompt_composer_nodes)
@@ -1169,7 +1169,7 @@ def load_favorites_data():
             return get_default_favorites_data()
         return normalize_favorites_data(json.loads(content))
     except Exception as e:
-        print(f"[Anima Tools] Error reading favorites: {e}")
+        print(f"[Hakuya's LoRA Manager] Error reading favorites: {e}")
         return get_default_favorites_data()
 
 def merge_favorites_data(existing, incoming):
@@ -1209,7 +1209,7 @@ async def save_favorites_api(request):
                 with open(path, "r", encoding="utf-8") as src, open(backup_path, "w", encoding="utf-8") as dst:
                     dst.write(src.read())
             except Exception as backup_error:
-                print(f"[Anima Tools] Warning: failed to backup favorites: {backup_error}")
+                print(f"[Hakuya's LoRA Manager] Warning: failed to backup favorites: {backup_error}")
         
         # 原子写入：先写入 .tmp 文件再覆盖
         tmp_path = path + ".tmp"
@@ -1219,7 +1219,7 @@ async def save_favorites_api(request):
         os.replace(tmp_path, path)
         return web.json_response({"success": True, "path": path})
     except Exception as e:
-        print(f"[Anima Tools] Error saving favorites: {e}")
+        print(f"[Hakuya's LoRA Manager] Error saving favorites: {e}")
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
 # "My Tags" is the user's own tag library: my_tags.json plus cover images, kept in the ComfyUI user
@@ -1248,7 +1248,7 @@ async def get_my_tags_api(request):
     try:
         return web.json_response({**load_my_tags(), "path": get_my_tags_dir()})
     except Exception as e:
-        print(f"[Anima Tools] Error reading My Tags: {e}")
+        print(f"[Hakuya's LoRA Manager] Error reading My Tags: {e}")
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
 @PromptServer.instance.routes.post("/anima-tools/my-tags")
@@ -1274,7 +1274,7 @@ async def save_my_tags_api(request):
                 os.remove(os.path.join(covers, name))
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Anima Tools] Error saving My Tags: {e}")
+        print(f"[Hakuya's LoRA Manager] Error saving My Tags: {e}")
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
 @PromptServer.instance.routes.post("/anima-tools/my-tags/cover")
@@ -1364,7 +1364,7 @@ def _fetch_animadex_character(name: str, copyright: str) -> dict | None:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "ComfyUI-Anima-Tools/1.0",
+            "User-Agent": "Hakuya-LoRA-Manager/1.0",
             "Accept": "application/json",
         },
     )
@@ -1396,7 +1396,7 @@ async def get_official_character_api(request):
             _animadex_character_cache[cache_key] = {"time": now, "payload": payload}
         return web.json_response(payload)
     except Exception as e:
-        print(f"[Anima Tools] Error fetching AnimaDex official character tags: {e}")
+        print(f"[Hakuya's LoRA Manager] Error fetching AnimaDex official character tags: {e}")
         return web.json_response({"success": False, "error": str(e)}, status=502)
 
 async def _read_remote_preview(session, source_url: str):
@@ -1422,7 +1422,7 @@ async def _proxy_remote_previews(source_urls: list[str], preview_kind: str):
     try:
         timeout = ClientTimeout(total=15)
         headers = {
-            "User-Agent": "ComfyUI-Anima-Tools/1.0",
+            "User-Agent": "Hakuya-LoRA-Manager/1.0",
             "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
         }
         async with ClientSession(timeout=timeout, headers=headers) as session:
@@ -1439,7 +1439,7 @@ async def _proxy_remote_previews(source_urls: list[str], preview_kind: str):
             headers={"Cache-Control": "public, max-age=604800, immutable"},
         )
     except Exception as e:
-        print(f"[Anima Tools] Error proxying AnimaDex {preview_kind} preview: {e}")
+        print(f"[Hakuya's LoRA Manager] Error proxying AnimaDex {preview_kind} preview: {e}")
         return web.Response(status=502)
 
 @PromptServer.instance.routes.get("/anima-tools/character/preview")
